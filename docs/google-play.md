@@ -2,7 +2,7 @@
 
 [文档索引](README.md) · [发布指南](release.md) · [商店资料](../play/README.md)
 
-当前准备首个 Google Play 版本 **1.2.0 / versionCode 18**，包名 `cn.ohmyterm.scrcpy`，计划一次购买 **US$0.99**，无订阅或 App 内购买。源码继续 GPL-3.0。构建完成不代表已经上传、提审或在售，实际状态记录在私有发布配置。
+首个 Google Play 版本 **1.2.0 / versionCode 18** 已于 2026-11-24 回读为正式发布，包名 `cn.ohmyterm.scrcpy`，一次购买 **US$0.99**，无订阅或 App 内购买。源码继续 GPL-3.0。构建完成不代表已经上传、提审或在售，实际状态记录在私有发布配置。
 
 ## 首次创建与账号
 
@@ -63,7 +63,7 @@ Google Play Data safety 的「收集」定义和 Apple 不完全相同，不能�
 
 首包绑定后，使用同账号的 Developer API 完成 edit、上传 AAB、更新多语言文案 / 图像、轨道与 validate，再按当前授权 commit。每次保存 edit ID、versionCode、包哈希和轨道状态；写入超时先查询结果，避免重复上传。
 
-先验证内部测试或控制台要求的测试轨道，再推进正式生产审核。创建 edit 或把 release 标为 draft 不代表已提审；以 Play Console 的审核状态和实际商店页面为准。正式在售后再添加 Google Play 下载链接，不能提前放虚假的链接。
+先验证内部测试或控制台要求的测试轨道，再推进正式生产审核。创建 edit 或把 release 标为 draft 不代表已提审；以 Play Console 的审核状态和实际商店页面为准。本项目已在正式发布后添加 Google Play 下载链接；以后仍以实际商店页面为准，不能提前放虚假的链接。
 
 提交 edit 前先 validate，提交后创建新 edit 回读构建哈希、轨道状态、文案与图片数量，再删除这个只读检查的 edit。首次准备保存 `internal` 的 `draft`，不自动邀请测试人员。使用 `changesInReviewBehavior=ERROR_IF_IN_REVIEW` 避免取消已有审核。`changesNotSentForReview` 不能一律设为 true：本项目首次草稿提交时 Google 明确要求不传该参数；按实际错误修正，不能把参数名当作未提审的证据。
 

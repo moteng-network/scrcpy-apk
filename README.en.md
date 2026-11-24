@@ -15,9 +15,9 @@ The application ID is now `cn.ohmyterm.scrcpy`. Earlier `cn.felix021.scrcpy` ins
 
 ## Download and install
 
-Download the APK from [GitHub Releases](https://github.com/moteng-network/scrcpy-apk/releases/latest) to install. In-place upgrades require the same application ID; earlier IDs need the setup described above. Each release includes a SHA-256 checksum file. The APK uses a non-debuggable release build and retains the signing certificate used by earlier versions.
+Get the Android app from [Google Play](https://play.google.com/store/apps/details?id=cn.ohmyterm.scrcpy) or download the APK from [GitHub Releases](https://github.com/moteng-network/scrcpy-apk/releases/latest). In-place upgrades require the same application ID; earlier IDs need the setup described above. Each release includes a SHA-256 checksum file. The APK uses a non-debuggable release build and retains the signing certificate used by earlier versions.
 
-A Google Play release is in preparation with a US$0.99 one-time price. Its store signing identity differs from the GitHub APK, so installations signed with different certificates cannot upgrade each other. See the [Google Play guide](docs/google-play.md) (Chinese).
+The Google Play release is a US$0.99 one-time purchase and is now available. Its store signing identity differs from the GitHub APK, so installations signed with different certificates cannot upgrade each other. See the [Google Play guide](docs/google-play.md) (Chinese).
 
 ## Quick start
 

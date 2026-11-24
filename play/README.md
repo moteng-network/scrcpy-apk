@@ -1,6 +1,6 @@
 # Google Play 商店资料
 
-这是首发准备资料，不能据此认定已经在 Google Play 上线。构建、签名与首次创建步骤见 [Google Play 指南](../docs/google-play.md)。
+这是首发商店资料；构建、签名与首次创建步骤见 [Google Play 指南](../docs/google-play.md)，实际发布状态以商店页面和私有发布记录为准。
 
 - `metadata/en-US.json`、`metadata/zh-CN.json`：标题、简短与完整说明。长度分别不超过 30、80、4000 字符。
 - `release-notes.json`：每种语言不超过 500 字符。
