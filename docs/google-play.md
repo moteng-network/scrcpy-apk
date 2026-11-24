@@ -39,7 +39,7 @@ java -jar /path/to/bundletool.jar dump config --bundle app/build/outputs/bundle/
 
 Play 上传密钥独立于历史 APK；没有配置时拒绝签名，不回退到 debug key。Google Play App Signing 的最终分发证书与上传证书也需要分别记录。证书、私钥、口令和服务账号 JSON 只放私有配置，不能进入公开仓库。
 
-GitHub Release APK 保持原签名。不同签名的同包名安装不能直接覆盖；不要默认卸载已有安装或声称配置会自动迁移。
+项目不在 GitHub Release 分发预编译 APK。用户自行从源码构建时，`release` 构建沿用本机 debug keystore，与商店上传密钥不同；不同签名的同包名安装不能直接覆盖，不要默认卸载已有安装或声称配置会自动迁移。
 
 ## 兼容性与材料
 

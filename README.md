@@ -15,9 +15,9 @@
 
 ## 下载与安装
 
-从 [Google Play](https://play.google.com/store/apps/details?id=cn.ohmyterm.scrcpy) 获取 Android 版，或从 [GitHub Releases](https://github.com/moteng-network/scrcpy-apk/releases/latest) 下载 APK。同一包名可覆盖升级；旧包名用户按上文重新配置。Release 同时提供 SHA-256 校验文件；安装包使用非调试构建，并沿用早期版本的签名证书。
+Android 版从 [Google Play](https://play.google.com/store/apps/details?id=cn.ohmyterm.scrcpy) 获取，为一次购买 US$0.99，已正式上架。旧包名用户按上文重新配置。
 
-Google Play 版本为一次购买 US$0.99，已正式上架。商店签名与 GitHub APK 不同，不同证书签名的安装不能互相覆盖升级，详见 [Google Play 指南](docs/google-play.md)。
+项目不再在 GitHub Release 分发预编译 APK。需要自行打包的用户可按下文「构建」从源码生成，默认使用本机 debug keystore；这样得到的 APK 与商店签名不同，不能覆盖安装商店版本，详见 [Google Play 指南](docs/google-play.md)。
 
 ## 快速上手
 

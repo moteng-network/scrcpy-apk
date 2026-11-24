@@ -49,7 +49,7 @@ sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools" "ndk;28.
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-正式交付使用 `:app:assembleRelease`，签名与输出说明见 [发布指南](release.md)；设备脚本可用 `--apk` 选择 release 包。
+本地签名构建使用 `:app:assembleRelease`，签名与输出说明见 [发布指南](release.md)；项目不再分发预编译 APK，设备脚本可用 `--apk` 选择 release 包。
 
 需要端到端验证时再构建探针：
 
