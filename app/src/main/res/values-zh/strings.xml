@@ -82,6 +82,7 @@
     <string name="this_will_end_the_current_remote_session">"确认后将结束当前远程控制。"</string>
     <string name="confirm_disconnect">"确认断开"</string>
     <string name="left_the_remote_screen_connection_closed">"已离开远控界面，连接已断开"</string>
+    <string name="background_disconnected">"应用在后台停留过久，远控已断开"</string>
     <string name="text_is_limited_to_64_kb_per_message">"每次最多发送 64 KB 文本"</string>
     <string name="remote_microphone_service_stopped">"远端麦克风服务已结束"</string>
     <string name="remote_microphone_forwarding_is_unavailable">"远端不支持麦克风转发 "</string>
@@ -162,7 +163,20 @@
     <string name="delete_named_title">"删除「%1$s」？"</string>
     <string name="app_name">"远控 · scrcpy"</string>
     <string name="app_settings">设置</string>
-    <string name="app_settings_hint">本机名称、语言与应用信息</string>
+    <string name="app_settings_hint">本机名称、语言、后台行为与应用信息</string>
+    <string name="pip_on_leave">"切到后台时使用画中画"</string>
+    <string name="keepalive_audio">"后台音频保活（关闭画中画时生效）"</string>
+    <string name="background_keepalive">"后台保活"</string>
+    <string name="background_keepalive_hint">"切换应用后保持远控连接的时间。时间越长越耗电，内存紧张时系统仍可能结束应用。"</string>
+    <string name="keepalive_30_seconds">"30 秒"</string>
+    <string name="keepalive_1_minute">"1 分钟"</string>
+    <string name="keepalive_5_minutes">"5 分钟"</string>
+    <string name="keepalive_never">"不自动断开"</string>
+    <string name="keepalive_title">"远控连接保持中"</string>
+    <string name="keepalive_text">"正在后台保持远控连接"</string>
+    <string name="keepalive_channel">"远控会话"</string>
+    <string name="keepalive_channel_description">"远控会话在后台保持连接时显示"</string>
+    <string name="pan_hint">"双指拖动可移动画面"</string>
     <string name="about">关于</string>
     <string name="app_description">通过网络或 USB 控制另一台 Android 设备。</string>
     <string name="app_version">版本 %1$s (%2$d)</string>
@@ -191,4 +205,11 @@
     <string name="pair_success">配对成功</string>
     <string name="pair_failed">配对失败。请检查地址和配对码，并保持远端配对窗口打开；二维码模式可刷新后重试。</string>
     <string name="privacy_policy">隐私政策</string>
+    <string name="quick_actions_open">"打开快捷操作"</string>
+    <string name="quick_actions_close">"关闭快捷操作"</string>
+    <string name="zoom_in">"放大"</string>
+    <string name="zoom_out">"缩小"</string>
+    <string name="fit_to_screen">"适应屏幕"</string>
+    <string name="actual_size">"100%"</string>
+    <string name="zoom_slider">"缩放滑块"</string>
 </resources>

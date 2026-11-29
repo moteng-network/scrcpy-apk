@@ -12,6 +12,9 @@
     <item name="rotate_left" type="id"/>
     <item name="rotate_right" type="id"/>
     <item name="language_picker" type="id"/>
+    <item name="background_picker" type="id"/>
+    <item name="pip_switch" type="id"/>
+    <item name="audio_keepalive_switch" type="id"/>
     <item name="quality_picker" type="id"/>
     <item name="runtime_settings" type="id"/>
     <item name="scroll_hint" type="id"/>

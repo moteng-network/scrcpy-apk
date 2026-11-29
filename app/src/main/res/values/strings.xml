@@ -82,6 +82,7 @@
     <string name="this_will_end_the_current_remote_session">"This will end the current remote session."</string>
     <string name="confirm_disconnect">"Confirm disconnect"</string>
     <string name="left_the_remote_screen_connection_closed">"Left the remote screen. Connection closed."</string>
+    <string name="background_disconnected">"The app stayed in the background too long. Remote session closed."</string>
     <string name="text_is_limited_to_64_kb_per_message">"Text is limited to 64 KB per message"</string>
     <string name="remote_microphone_service_stopped">"Remote microphone service stopped"</string>
     <string name="remote_microphone_forwarding_is_unavailable">"Remote microphone forwarding is unavailable "</string>
@@ -162,7 +163,20 @@
     <string name="delete_named_title">"Delete “%1$s”?"</string>
     <string name="app_name">"Remote · scrcpy"</string>
     <string name="app_settings">Settings</string>
-    <string name="app_settings_hint">Device name, language and app information</string>
+    <string name="app_settings_hint">Device name, language, background behavior and app information</string>
+    <string name="pip_on_leave">"Use picture-in-picture when switching apps"</string>
+    <string name="keepalive_audio">"Background audio keep-alive (when PiP is off)"</string>
+    <string name="background_keepalive">"Background keep-alive"</string>
+    <string name="background_keepalive_hint">"How long the session stays connected after you switch away. Longer values use more battery; the system may still stop the app under memory pressure."</string>
+    <string name="keepalive_30_seconds">"30 seconds"</string>
+    <string name="keepalive_1_minute">"1 minute"</string>
+    <string name="keepalive_5_minutes">"5 minutes"</string>
+    <string name="keepalive_never">"Do not disconnect"</string>
+    <string name="keepalive_title">"Remote session active"</string>
+    <string name="keepalive_text">"Keeping the remote connection alive in the background"</string>
+    <string name="keepalive_channel">"Remote session"</string>
+    <string name="keepalive_channel_description">"Shown while a remote session stays connected in the background"</string>
+    <string name="pan_hint">"Use two fingers to move the picture"</string>
     <string name="about">About</string>
     <string name="app_description">Control an Android device over network or USB.</string>
     <string name="app_version">Version %1$s (%2$d)</string>
@@ -191,4 +205,11 @@
     <string name="pair_success">Paired successfully</string>
     <string name="pair_failed">Pairing failed. Check the address and code and keep the remote pairing window open. For QR pairing, refresh and try again.</string>
     <string name="privacy_policy">Privacy policy</string>
+    <string name="quick_actions_open">"Open quick actions"</string>
+    <string name="quick_actions_close">"Close quick actions"</string>
+    <string name="zoom_in">"Zoom in"</string>
+    <string name="zoom_out">"Zoom out"</string>
+    <string name="fit_to_screen">"Fit screen"</string>
+    <string name="actual_size">"100%"</string>
+    <string name="zoom_slider">"Zoom slider"</string>
 </resources>

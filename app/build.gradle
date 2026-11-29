@@ -36,6 +36,13 @@ android {
             signingConfig signingConfigs.play
             matchingFallbacks = ['release']
         }
+        // Debug-signed preview with its own application ID so it can be
+        // installed next to the Google Play release.
+        dev {
+            initWith debug
+            applicationIdSuffix '.dev'
+            versionNameSuffix '-dev'
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8

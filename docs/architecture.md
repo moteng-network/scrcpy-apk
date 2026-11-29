@@ -29,14 +29,15 @@ flowchart LR
 
 | 文件 / 模块 | 职责 |
 | --- | --- |
-| `MainActivity.java` | 配置、保存 / 切换弹窗、USB 权限、设置、会话状态、Surface 生命周期、横竖屏布局 |
+| `MainActivity.java` | 配置、保存 / 切换弹窗、USB 权限、设置、会话状态、TextureView 视频生命周期、缩放 / 平移状态、横竖屏布局与快捷托盘 |
 | `PairingDialog.java`、`AdbIdentity.java` | 无线配对界面、本机名称、各传输共用的持久化 RSA 身份 |
 | `adb/`、`src/main/cpp/` | mDNS 发现、配对包、STLS / TLS 传输、BoringSSL JNI 包装 |
 | `Profile.java`、`UiText.java` | 配置 JSON 与缺省兼容；应用级语言选择 |
 | `ScrcpySession.java` | 建连、RSA 身份、服务上传、视频头与帧解析、控制队列、运行时服务开关、关闭协调 |
 | `Protocol.java` | scrcpy 按键 / 组合键、触控、剪贴板控制消息编码 |
 | `UsbAdb.java`、`UsbAdbStreams.java` | ADB 接口与 Bulk 端点识别、USB 请求、ADB 包边界、取消和资源释放 |
-| `RemoteInputView.java`、`EdgeGesture.java` | 多指事件、画面坐标映射、边缘动作和触点释放 |
+| `RemoteInputView.java`、`EdgeGesture.java` | 多指事件、缩放后的画面坐标映射、边缘动作、双指平移和触点释放 |
+| `ZoomSlider.java` | 黑边中的缩放滑块，竖排 / 横排绘制与拖动 |
 | `RemoteKeyboard.java`、`KeyboardState.java` | 六行键盘、滑动字符、修饰键锁定、连续按键 |
 | `SafeRail.java`、`ScrollHintView.java` | 横屏圆角 / 摄像头避让；配置页剩余内容提示 |
 | `AudioForwarder.java`、`AudioPlayback.java` | 独立远端声音服务、AAC 解码、本机播放 |
@@ -75,6 +76,7 @@ flowchart LR
 ### 输入、布局与语言
 
 - 边缘动作作用于远控画面及周边可用黑边，保留本机强制系统区域。判定为导航手势时取消原触控，不能留下远端按住状态。
+- 缩放和平移只改变本地显示；画面大于视口时双指拖动优先于远端多指手势；三指留给系统截图等手势，进入平移前要释放已发送的触点。画面边缘被缩放移出屏幕后，该轴上的边缘动作不再触发。
 - 控件导航 Home 与键盘编辑 Home 不同；Win 是 Meta。收起键盘、旋转或断开要清理修饰键和触点。
 - 布局跟随本机方向；远端方向由同步开关或手动旋转决定，两者不能混为一件事。仅观看不发送控制、麦克风或方向变更。
 - 语言切换保留未保存表单值、USB 选择和视频连接。使用 `UiText` 与两套资源，新增弹窗沿用已有样式、固定底部操作区和安全区处理。
@@ -85,6 +87,8 @@ flowchart LR
 - 麦克风按需申请权限，默认关闭；能力不可用时反馈到对应开关和提示，保留视频。
 - 本机麦克风服务使用 APK 自身作为远端 `CLASSPATH`，只复制临时文件，不安装；关闭后撤销音频策略。
 - `MediaCodec` 的释放由视频工作线程协调，先结束输出线程，避免与解码或重复释放竞争。
+- 会话不再随 `onStop` 立即销毁。离开界面时启动 `connectedDevice` 类型前台服务，按设置延迟断开；关闭画中画且开启后台音频开关时，再保持一条静音音频轨道作为补充。用户离开提示触发系统画中画，`onPictureInPictureModeChanged` 隐藏托盘、导航轨和缩放滑块。
+- 后台期间连接断开会记录原配置；回到前台时 `onStart` 自动重连一次。只有用户主动断开或新连接失败才停留在配置页。
 
 ## 上游与兼容
 
