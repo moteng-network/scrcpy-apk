@@ -2,6 +2,11 @@ package cn.ohmyterm.scrcpy;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.app.PictureInPictureParams;
+import android.animation.ObjectAnimator;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
 import android.content.SharedPreferences;
 import android.content.Context;
 import android.content.Intent;
@@ -14,7 +19,10 @@ import android.net.Uri;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.SurfaceTexture;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.ColorDrawable;
@@ -22,12 +30,13 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.Rational;
 import android.util.TypedValue;
 import android.view.ViewGroup;
 import android.widget.AbsListView;
 import android.view.Gravity;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.Window;
@@ -86,8 +95,29 @@ public final class MainActivity extends Activity {
     private ScrcpySession session;
     private boolean mirroring;
     private int generation, videoWidth, videoHeight;
+    // Keep the session for a short while after the activity leaves the
+    // foreground, so an app switch does not tear down the connection.
+    private final Handler lifecycleHandler = new Handler(Looper.getMainLooper());
+    private boolean backgrounded;
+    private final Runnable backgroundDisconnect = () -> {
+        if (mirroring && backgrounded) disconnect(UiText.text(R.string.background_disconnected));
+    };
+    private Profile reconnectProfile;
+    private boolean reconnectPending;
+    private boolean inPip;
+    private boolean keepAliveStarted;
+    private AudioTrack keepAliveAudio;
+    private ObjectAnimator panHintAnimator;
+    private View panHintView;
     private FrameLayout videoArea;
-    private SurfaceView surface;
+    private TextureView surface;
+    private Surface videoSurface;
+    private ZoomSlider zoomSlider;
+    private LinearLayout quickDock, quickTray;
+    private TextView quickHandle, zoomLabel;
+    private Button quickRotateLeft, quickRotateRight, quickZoomOut, quickZoomIn, quickFit, quickActual, quickDisconnect;
+    private boolean trayOpen;
+    private float zoom = 1f, panX, panY;
     private TextView connectionStatus, configLabel;
     private String errorMessage;
     private RemoteInputView remoteInput;
@@ -425,7 +455,17 @@ public final class MainActivity extends Activity {
             catch(java.io.IOException e){namePreview.setText(UiText.text(R.string.pair_name_invalid));namePreview.setTextColor(0xffffb6aa);}
         };
         localName.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){saveName.run();}public void afterTextChanged(Editable s){}});saveName.run();
-        add(body,languageRow(),48);gap(body,20);
+        add(body,languageRow(),48);gap(body,12);
+        Switch pip=new Switch(this);pip.setText(UiText.text(R.string.pip_on_leave));pip.setTextSize(14);pip.setTextColor(TEXT);
+        pip.setChecked(pipOnLeave());pip.setId(R.id.pip_switch);
+        pip.setOnCheckedChangeListener((button,on) -> prefs.edit().putBoolean("pipOnLeave",on).apply());
+        add(body,pip,44);gap(body,8);
+        Switch audio=new Switch(this);audio.setText(UiText.text(R.string.keepalive_audio));audio.setTextSize(14);audio.setTextColor(TEXT);
+        audio.setChecked(audioKeepAliveEnabled());audio.setId(R.id.audio_keepalive_switch);
+        audio.setOnCheckedChangeListener((button,on) -> prefs.edit().putBoolean("audioKeepAlive",on).apply());
+        add(body,audio,44);gap(body,8);
+        add(body,backgroundGraceRow(),48);gap(body,2);
+        add(body,label(UiText.text(R.string.background_keepalive_hint),11,MUTED),-2);gap(body,20);
         TextView about=label(UiText.text(R.string.about),13,MUTED);about.setTypeface(null,Typeface.BOLD);add(body,about,-2);gap(body,12);
         LinearLayout identity=row();ImageView logo=new ImageView(this);logo.setImageResource(R.mipmap.ic_launcher);
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);identity.addView(logo,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -450,6 +490,19 @@ public final class MainActivity extends Activity {
         language.addView(picker,new LinearLayout.LayoutParams(-2,dp(40)));picker.setOnClickListener(v -> languagePicker(picker));return language;
     }
     private String[] languageNames(){return new String[]{UiText.text(R.string.follow_system),UiText.text(R.string.language_label),"English"};}
+    private int[] backgroundGraceValues(){return new int[]{30,60,300,0};}
+    private String[] backgroundGraceNames(){return new String[]{UiText.text(R.string.keepalive_30_seconds),UiText.text(R.string.keepalive_1_minute),UiText.text(R.string.keepalive_5_minutes),UiText.text(R.string.keepalive_never)};}
+    private int backgroundGraceIndex(){int seconds=backgroundGraceSeconds();int[] values=backgroundGraceValues();for(int i=0;i<values.length;i++)if(values[i]==seconds)return i;return 1;}
+    private LinearLayout backgroundGraceRow(){
+        LinearLayout row=row();row.addView(label(UiText.text(R.string.background_keepalive),14,TEXT),new LinearLayout.LayoutParams(0,-2,1));
+        Button picker=button(backgroundGraceNames()[backgroundGraceIndex()]+"  ▾",false);picker.setId(R.id.background_picker);picker.setTextSize(12);
+        row.addView(picker,new LinearLayout.LayoutParams(-2,dp(40)));
+        picker.setOnClickListener(v -> choiceMenu(picker,backgroundGraceNames(),backgroundGraceIndex(),index -> {
+            prefs.edit().putInt("backgroundGraceSeconds",backgroundGraceValues()[index]).apply();
+            picker.setText(backgroundGraceNames()[index]+"  ▾");
+        }));
+        return row;
+    }
     private void languagePicker(View anchor){
         String[] options={"system","zh","en"};int selected=java.util.Arrays.asList(options).indexOf(UiText.language());
         choiceMenu(anchor,languageNames(),selected,index -> {
@@ -475,7 +528,7 @@ public final class MainActivity extends Activity {
         navigationKeys.get(2).setContentDescription(UiText.text(R.string.recent_apps));keyboardToggle.setContentDescription(UiText.text(R.string.virtual_keyboard));actionKeys.get(1).setContentDescription(UiText.text(R.string.remote_settings));
         navigationKeys.get(2).setTooltipText(navigationKeys.get(2).getContentDescription());
         keyboardToggle.setTooltipText(keyboardToggle.getContentDescription());actionKeys.get(1).setTooltipText(actionKeys.get(1).getContentDescription());
-        remoteKeyboard.refreshLabels();
+        remoteKeyboard.refreshLabels();refreshQuickPanelTexts();
         updateConnectionStatus(connectedDevice==null?UiText.text(R.string.connecting):"● "+(profile.viewOnly?UiText.text(R.string.view_only):UiText.text(R.string.connected))+"\n"+connectedDevice);
         if(settingsDialog!=null && settingsDialog.isShowing()){
             Dialog previous=settingsDialog;settingsDialog=null;previous.dismiss();showRuntimeSettings();
@@ -831,13 +884,30 @@ public final class MainActivity extends Activity {
         View focus = getCurrentFocus();
         if (focus != null) ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(), 0);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        hidePanHint();
         FrameLayout root = new FrameLayout(this); mirrorRoot=root;root.setBackgroundColor(BG);setContentView(root);
         safeLeft=safeRight=safeBottom=0;safeTop=statusBarHeight();landscapeLayout=false;
         navigationKeys.clear();actionKeys.clear();
         mirrorBody = row(); root.addView(mirrorBody,new FrameLayout.LayoutParams(-1,-1));
         videoArea = new FrameLayout(this); videoArea.setBackgroundColor(Color.BLACK);
         mirrorBody.addView(videoArea,new LinearLayout.LayoutParams(-1,0,1));
-        surface = new SurfaceView(this); surface.setContentDescription(UiText.text(R.string.remote_screen));
+        // TextureView, unlike SurfaceView, is clipped and transformed by the
+        // view hierarchy, which is required for zoom and pan.
+        surface = new TextureView(this); surface.setContentDescription(UiText.text(R.string.remote_screen));
+        surface.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override public void onSurfaceTextureAvailable(SurfaceTexture texture,int width,int height) {
+                if (token != generation || session != null) return;
+                videoSurface=new Surface(texture);
+                openSession(token,p,usb,videoSurface);
+            }
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture,int width,int height) { }
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
+                if (token == generation && session != null) disconnect(UiText.text(R.string.screen_closed_please_reconnect));
+                Surface released=videoSurface;videoSurface=null;if(released!=null)released.release();
+                return true;
+            }
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) { }
+        });
         videoArea.addView(surface,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         remoteInput = new RemoteInputView(this,new RemoteInputView.Listener() {
             @Override public void touch(int action,long id,int x,int y,int w,int h,float pressure) {
@@ -849,8 +919,13 @@ public final class MainActivity extends Activity {
                 else if (edge==EdgeGesture.Edge.BOTTOM) session.key(3);
                 else session.key(4);
             }
+            @Override public void pan(float dx,float dy) { panBy(dx,dy); }
         });
         videoArea.addView(remoteInput,new FrameLayout.LayoutParams(-1,-1));
+        zoomSlider=new ZoomSlider(this,value -> setZoom(progressZoom(value)));
+        zoomSlider.setVisibility(View.GONE);
+        zoomSlider.setContentDescription(UiText.text(R.string.zoom_slider));
+        videoArea.addView(zoomSlider,new FrameLayout.LayoutParams(dp(56),dp(200)));
         remoteKeyboard = new RemoteKeyboard(this,new RemoteKeyboard.Listener() {
             @Override public void key(int code,int meta) { if(session!=null && !p.viewOnly)session.key(code,meta); }
             @Override public void text() { inputText(); }
@@ -944,38 +1019,134 @@ public final class MainActivity extends Activity {
             if (r-l!=or-ol || b-t!=ob-ot) {view.post(view::requestApplyInsets);view.post(this::updateMirrorLayout);}
         });
         updateMirrorLayout();enterRemoteFullscreen(); root.requestApplyInsets();
-        surface.getHolder().addCallback(new SurfaceHolder.Callback() {
-            @Override public void surfaceCreated(SurfaceHolder holder) {
-                if (token != generation || session != null) return;
-                session = new ScrcpySession(MainActivity.this, p, usb, holder.getSurface(), new ScrcpySession.Listener() {
-                    private void ui(Runnable r) { runOnUiThread(() -> { if (token == generation) r.run(); }); }
-                    @Override public void status(String text) { ui(() -> updateConnectionStatus(text)); }
-                    @Override public void size(int w, int h) { ui(() -> { videoWidth = w; videoHeight = h; fitVideo(); }); }
-                    @Override public void ready(String device) { ui(() -> {connectedDevice=device;updateConnectionStatus("● " + (p.viewOnly ? UiText.text(R.string.view_only) : UiText.text(R.string.connected)) + "\n" + device);syncOrientation();}); }
-                    @Override public void settingFailed(String key){ui(() -> {
-                        if(key.equals("forwardMic"))profile.forwardMic=false;else if(key.equals("forwardAudio"))profile.forwardAudio=false;
-                        persistRuntime();updateRuntimeSwitches();
-                    });}
-                    @Override public void warning(String message) { ui(() -> toast(message)); }
-                    @Override public void error(String message) { ui(() -> disconnect(UiText.text(R.string.connection_ended) + message)); }
-                });session.orientation(isLandscape());session.start();
-            }
-            @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int he) { }
-            @Override public void surfaceDestroyed(SurfaceHolder h) {
-                if (token == generation && session != null) disconnect(UiText.text(R.string.screen_closed_please_reconnect));
-            }
-        });
+        buildQuickPanel(root,p);
+    }
+    private void openSession(int token,Profile p,UsbDevice usb,Surface target) {
+        session = new ScrcpySession(MainActivity.this, p, usb, target, new ScrcpySession.Listener() {
+            private void ui(Runnable r) { runOnUiThread(() -> { if (token == generation) r.run(); }); }
+            @Override public void status(String text) { ui(() -> updateConnectionStatus(text)); }
+            @Override public void size(int w, int h) { ui(() -> {
+                boolean changed=w!=videoWidth || h!=videoHeight;
+                videoWidth = w; videoHeight = h;
+                if(changed){zoom=1f;panX=panY=0f;}
+                fitVideo(); updatePipParams();
+            }); }
+            @Override public void ready(String device) { ui(() -> {connectedDevice=device;updateConnectionStatus("● " + (p.viewOnly ? UiText.text(R.string.view_only) : UiText.text(R.string.connected)) + "\n" + device);syncOrientation();}); }
+            @Override public void settingFailed(String key){ui(() -> {
+                if(key.equals("forwardMic"))profile.forwardMic=false;else if(key.equals("forwardAudio"))profile.forwardAudio=false;
+                persistRuntime();updateRuntimeSwitches();
+            });}
+            @Override public void warning(String message) { ui(() -> toast(message)); }
+            @Override public void error(String message) { ui(() -> disconnect(UiText.text(R.string.connection_ended) + message)); }
+        });session.orientation(isLandscape());session.start();
     }
     private void updateConnectionStatus(String text) {
         connectionStatus.setText(text);connectionStatus.setTooltipText(text.replace('\n',' '));
     }
     private void fitVideo() {
         if (!mirroring || videoWidth == 0 || videoArea.getWidth() == 0 || videoArea.getHeight() == 0) return;
-        float scale = Math.min((float) videoArea.getWidth() / videoWidth, (float) videoArea.getHeight() / videoHeight);
-        int w = Math.max(1, Math.round(videoWidth * scale)), h = Math.max(1, Math.round(videoHeight * scale));
+        applyZoom();
+    }
+    private float fitScale() {
+        if (videoWidth <= 0 || videoHeight <= 0 || videoArea == null) return 0;
+        int w = videoArea.getWidth(), h = videoArea.getHeight();
+        if (w <= 0 || h <= 0) return 0;
+        return Math.min((float) w / videoWidth, (float) h / videoHeight);
+    }
+    private float minZoom() { float fit = fitScale(); return fit <= 0 ? 1 : Math.min(1f, 1f / fit); }
+    private float maxZoom() { float fit = fitScale(); return Math.max(6f, fit <= 0 ? 6f : 1f / fit); }
+    private float zoomProgress(float value) {
+        float low = minZoom(), high = maxZoom();
+        if (high <= low * 1.0001f) return 0;
+        return (float) (Math.log(value / low) / Math.log(high / low));
+    }
+    private float progressZoom(float progress) {
+        float low = minZoom(), high = maxZoom();
+        if (high <= low * 1.0001f) return low;
+        return (float) (low * Math.pow(high / low, Math.max(0, Math.min(1, progress))));
+    }
+    private void setZoom(float value) {
+        if (videoWidth <= 0) return;
+        zoom = Math.max(minZoom(), Math.min(maxZoom(), value));
+        applyZoom();
+    }
+    private void applyZoom() {
+        float fit = fitScale();
+        if (!mirroring || surface == null || fit <= 0) return;
+        zoom = Math.max(minZoom(), Math.min(maxZoom(), zoom));
+        int w = Math.max(1, Math.round(videoWidth * fit * zoom)), h = Math.max(1, Math.round(videoHeight * fit * zoom));
         FrameLayout.LayoutParams old = (FrameLayout.LayoutParams) surface.getLayoutParams();
         if (old.width != w || old.height != h) surface.setLayoutParams(new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
-        surface.post(this::updateInputFrame);
+        clampPan();
+        surface.setTranslationX(panX); surface.setTranslationY(panY);
+        updateInputFrame(); updateZoomUi(); updateZoomSlider();
+        maybeShowPanHint();
+    }
+    private void maybeShowPanHint() {
+        if (zoom <= 1.0001f || inPip || !mirroring || mirrorRoot == null
+                || prefs.getBoolean("panHintShown", false)) return;
+        prefs.edit().putBoolean("panHintShown", true).apply();
+        hidePanHint();
+        if (trayOpen) setTrayOpen(false);
+        LinearLayout hint = column();
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(dp(16), dp(10), dp(16), dp(10));
+        hint.setBackground(background(0xe617232d, 14));
+        TextView text = label(UiText.text(R.string.pan_hint), 13, TEXT);
+        text.setGravity(Gravity.CENTER);
+        hint.addView(text, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout dots = row();
+        dots.setGravity(Gravity.CENTER);
+        for (int i = 0; i < 2; i++) {
+            TextView dot = label("●", 14, ACCENT);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            if (i == 0) lp.setMarginEnd(dp(26));
+            dots.addView(dot, lp);
+        }
+        hint.addView(dots, new LinearLayout.LayoutParams(-2, -2));
+        mirrorRoot.addView(hint, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        hint.setAlpha(0f); hint.setTranslationY(dp(8));
+        hint.animate().alpha(1f).translationY(0).setDuration(180).start();
+        panHintView = hint;
+        panHintAnimator = ObjectAnimator.ofFloat(dots, "translationX", -dp(12), dp(12));
+        panHintAnimator.setDuration(650);
+        panHintAnimator.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        panHintAnimator.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        panHintAnimator.start();
+        hint.postDelayed(this::hidePanHint, 3600);
+    }
+    private void hidePanHint() {
+        if (panHintAnimator != null) { panHintAnimator.cancel(); panHintAnimator = null; }
+        View hint = panHintView;
+        panHintView = null;
+        if (hint != null && hint.getParent() != null) {
+            hint.animate().alpha(0f).setDuration(220).withEndAction(() -> {
+                if (hint.getParent() != null) ((ViewGroup) hint.getParent()).removeView(hint);
+            }).start();
+        }
+    }
+    private void clampPan() {
+        float fit = fitScale();
+        if (fit <= 0) { panX = panY = 0; return; }
+        float contentW = videoWidth * fit * zoom, contentH = videoHeight * fit * zoom;
+        float limitX = Math.max(0, (contentW - videoArea.getWidth()) / 2f);
+        float limitY = Math.max(0, (contentH - videoArea.getHeight()) / 2f);
+        panX = Math.max(-limitX, Math.min(limitX, panX));
+        panY = Math.max(-limitY, Math.min(limitY, panY));
+    }
+    private void panBy(float dx, float dy) {
+        if (!mirroring || surface == null) return;
+        panX += dx; panY += dy; clampPan();
+        surface.setTranslationX(panX); surface.setTranslationY(panY);
+        updateInputFrame(); updateZoomSlider();
+    }
+    private Rect contentRect() {
+        float fit = fitScale();
+        if (fit <= 0) return new Rect();
+        int w = Math.round(videoWidth * fit * zoom), h = Math.round(videoHeight * fit * zoom);
+        int left = Math.round((videoArea.getWidth() - w) / 2f + panX);
+        int top = Math.round((videoArea.getHeight() - h) / 2f + panY);
+        return new Rect(left, top, left + w, top + h);
     }
     private int statusBarHeight() {
         // Fullscreen may report zero visible status/gesture insets on some systems.
@@ -988,9 +1159,144 @@ public final class MainActivity extends Activity {
         button.setBackground(background(0xff17232d,8));return button;
     }
     private void updateInputFrame() {
-        if(mirroring && remoteInput!=null)remoteInput.updateFrame(new Rect(surface.getLeft(),surface.getTop(),surface.getRight(),surface.getBottom()),videoWidth,videoHeight,!profile.viewOnly);
+        if(mirroring && remoteInput!=null && videoWidth>0)remoteInput.updateFrame(contentRect(),videoWidth,videoHeight,!profile.viewOnly);
+    }
+    private void updateZoomUi() {
+        if(fitScale()<=0) return;
+        String percent = Math.round(fitScale() * zoom * 100) + "%";
+        if(zoomLabel!=null) zoomLabel.setText(percent);
+        if(zoomSlider!=null){zoomSlider.setLabel(percent);zoomSlider.setFitProgress(zoomProgress(1f));zoomSlider.setProgress(zoomProgress(zoom),false);}
+    }
+    private void updateZoomSlider() {
+        if(!mirroring || zoomSlider==null) return;
+        if(inPip){zoomSlider.setVisibility(View.GONE);return;}
+        float fit = fitScale();
+        if(fit<=0){zoomSlider.setVisibility(View.GONE);return;}
+        // Keep the slider under the finger while zooming; moving or hiding it
+        // mid-drag would interrupt the gesture.
+        if(zoomSlider.isDragging()){zoomSlider.setProgress(zoomProgress(zoom),false);return;}
+        int aw=videoArea.getWidth(),ah=videoArea.getHeight();
+        Rect content=contentRect();
+        int left=content.left,right=aw-content.right,top=content.top,bottom=ah-content.bottom;
+        boolean vertical=Math.max(left,right)>=dp(60);
+        boolean horizontal=!vertical && Math.max(top,bottom)>=dp(64);
+        if(!vertical && !horizontal){zoomSlider.setVisibility(View.GONE);return;}
+        int w,h,cx,cy;
+        if(vertical){
+            w=dp(56);h=Math.max(dp(160),Math.min(ah-dp(120),dp(280)));
+            // Prefer the left bar: the right edge also holds the quick handle.
+            cx=left>=right-dp(8)?left/2:aw-right/2;cy=ah/2;
+        }else{
+            h=dp(56);w=Math.max(dp(160),Math.min(aw-dp(96),dp(320)));
+            cx=aw/2;cy=bottom>=top-dp(8)?ah-bottom/2:top/2;
+        }
+        zoomSlider.setVertical(vertical);
+        zoomSlider.setVisibility(View.VISIBLE);
+        int l=cx-w/2,t=cy-h/2;
+        FrameLayout.LayoutParams old=(FrameLayout.LayoutParams)zoomSlider.getLayoutParams();
+        if(old==null || old.width!=w || old.height!=h || old.leftMargin!=l || old.topMargin!=t){
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w,h);
+            lp.leftMargin=l;lp.topMargin=t;zoomSlider.setLayoutParams(lp);
+        }
+        zoomSlider.setFitProgress(zoomProgress(1f));
+        zoomSlider.setProgress(zoomProgress(zoom),false);
+    }
+    private Button trayButton(String text, boolean danger) {
+        Button b=button(text,false);b.setTextSize(12);b.setPadding(dp(2),0,dp(2),0);
+        b.setBackground(background(danger?0xff352a31:0xff243642,10));
+        if(danger)b.setTextColor(0xffffb6aa);
+        return b;
+    }
+    private void trayCell(LinearLayout row, View view, float weight, int endMargin) {
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(36),weight);
+        if(endMargin>0)lp.setMarginEnd(dp(endMargin));
+        row.addView(view,lp);
+    }
+    private void buildQuickPanel(FrameLayout root,Profile p) {
+        trayOpen=false;
+        quickDock=new LinearLayout(this);quickDock.setOrientation(LinearLayout.HORIZONTAL);quickDock.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(quickDock,new FrameLayout.LayoutParams(-2,-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL));
+        quickTray=column();quickTray.setVisibility(View.GONE);quickTray.setPadding(dp(10),dp(10),dp(10),dp(10));
+        quickTray.setBackground(background(0xee17232d,16));
+        LinearLayout.LayoutParams trayParams=new LinearLayout.LayoutParams(dp(200),-2);trayParams.setMarginEnd(dp(6));
+        quickDock.addView(quickTray,trayParams);
+        LinearLayout rotateRow=row();
+        quickRotateLeft=trayButton(UiText.text(R.string.rotate_left),false);
+        quickRotateRight=trayButton(UiText.text(R.string.rotate_right),false);
+        quickRotateLeft.setEnabled(!p.viewOnly);quickRotateLeft.setAlpha(p.viewOnly?.4f:1);
+        quickRotateRight.setEnabled(!p.viewOnly);quickRotateRight.setAlpha(p.viewOnly?.4f:1);
+        quickRotateLeft.setOnClickListener(v -> {if(session!=null)session.rotate(false);});
+        quickRotateRight.setOnClickListener(v -> {if(session!=null)session.rotate(true);});
+        trayCell(rotateRow,quickRotateLeft,1,4);trayCell(rotateRow,quickRotateRight,1,0);
+        quickTray.addView(rotateRow,new LinearLayout.LayoutParams(-1,dp(36)));
+        LinearLayout zoomRow=row();
+        LinearLayout.LayoutParams zoomParams=new LinearLayout.LayoutParams(-1,dp(36));zoomParams.topMargin=dp(4);
+        quickTray.addView(zoomRow,zoomParams);
+        quickZoomOut=trayButton("−",false);quickZoomIn=trayButton("+",false);
+        quickZoomOut.setContentDescription(UiText.text(R.string.zoom_out));
+        quickZoomIn.setContentDescription(UiText.text(R.string.zoom_in));
+        quickZoomOut.setOnClickListener(v -> setZoom(zoom/1.25f));
+        quickZoomIn.setOnClickListener(v -> setZoom(zoom*1.25f));
+        zoomLabel=label("100%",13,TEXT);zoomLabel.setGravity(Gravity.CENTER);zoomLabel.setTypeface(null,Typeface.BOLD);
+        trayCell(zoomRow,quickZoomOut,1,4);
+        zoomRow.addView(zoomLabel,new LinearLayout.LayoutParams(0,dp(36),1.2f));
+        trayCell(zoomRow,quickZoomIn,1,0);
+        LinearLayout modeRow=row();
+        LinearLayout.LayoutParams modeParams=new LinearLayout.LayoutParams(-1,dp(36));modeParams.topMargin=dp(4);
+        quickTray.addView(modeRow,modeParams);
+        quickFit=trayButton(UiText.text(R.string.fit_to_screen),false);
+        quickActual=trayButton(UiText.text(R.string.actual_size),false);
+        quickFit.setOnClickListener(v -> setZoom(1f));
+        quickActual.setOnClickListener(v -> {float fit=fitScale();if(fit>0)setZoom(1f/fit);});
+        trayCell(modeRow,quickFit,1.2f,4);trayCell(modeRow,quickActual,1,0);
+        quickDisconnect=trayButton(UiText.text(R.string.disconnect),true);
+        quickDisconnect.setOnClickListener(v -> confirmDisconnect());
+        LinearLayout.LayoutParams disconnectParams=new LinearLayout.LayoutParams(-1,dp(36));disconnectParams.topMargin=dp(6);
+        quickTray.addView(quickDisconnect,disconnectParams);
+        quickHandle=new TextView(this);quickHandle.setText("‹");quickHandle.setTextSize(18);quickHandle.setTextColor(MUTED);
+        quickHandle.setGravity(Gravity.CENTER);quickHandle.setTypeface(null,Typeface.BOLD);
+        GradientDrawable handleBackground=new GradientDrawable();handleBackground.setColor(0xcc17232d);
+        handleBackground.setCornerRadii(new float[]{dp(9),dp(9),0,0,0,0,dp(9),dp(9)});
+        quickHandle.setBackground(handleBackground);
+        quickHandle.setContentDescription(UiText.text(R.string.quick_actions_open));
+        quickHandle.setTooltipText(quickHandle.getContentDescription());
+        quickHandle.setOnClickListener(v -> setTrayOpen(!trayOpen));
+        quickDock.addView(quickHandle,new LinearLayout.LayoutParams(dp(20),dp(72)));
+        updateZoomUi();
+    }
+    private void setTrayOpen(boolean open) {
+        if(quickTray==null || trayOpen==open) return;
+        trayOpen=open;
+        quickHandle.setText(open?"›":"‹");
+        quickHandle.setContentDescription(UiText.text(open?R.string.quick_actions_close:R.string.quick_actions_open));
+        quickHandle.setTooltipText(quickHandle.getContentDescription());
+        quickTray.animate().cancel();
+        if(open){
+            quickTray.setVisibility(View.VISIBLE);
+            quickTray.setTranslationX(dp(200));
+            quickTray.animate().translationX(0).setDuration(180).start();
+            updateZoomUi();updateZoomSlider();
+        }else{
+            quickTray.animate().translationX(quickTray.getWidth()>0?quickTray.getWidth():dp(200)).setDuration(150)
+                .withEndAction(() -> {if(!trayOpen)quickTray.setVisibility(View.GONE);}).start();
+        }
+    }
+    private void refreshQuickPanelTexts() {
+        if(quickRotateLeft==null) return;
+        quickRotateLeft.setText(UiText.text(R.string.rotate_left));
+        quickRotateRight.setText(UiText.text(R.string.rotate_right));
+        quickZoomOut.setContentDescription(UiText.text(R.string.zoom_out));
+        quickZoomIn.setContentDescription(UiText.text(R.string.zoom_in));
+        quickFit.setText(UiText.text(R.string.fit_to_screen));
+        quickActual.setText(UiText.text(R.string.actual_size));
+        quickDisconnect.setText(UiText.text(R.string.disconnect));
+        quickHandle.setContentDescription(UiText.text(trayOpen?R.string.quick_actions_close:R.string.quick_actions_open));
+        quickHandle.setTooltipText(quickHandle.getContentDescription());
+        if(zoomSlider!=null)zoomSlider.setContentDescription(UiText.text(R.string.zoom_slider));
+        updateZoomUi();
     }
     private void updateMirrorLayout() {
+        if(inPip){applyPipLayout();return;}
         if(!mirroring || mirrorBody==null) return;
         boolean landscape=isLandscape();
         if(landscapeLayout!=landscape) {
@@ -1012,11 +1318,16 @@ public final class MainActivity extends Activity {
                     if(i==0)lp.setMarginEnd(dp(4));mirrorActions.addView(key,lp);
                 }
             }
-            dock.setVisibility(landscape?View.GONE:View.VISIBLE);
-            statusRail.setVisibility(landscape?View.VISIBLE:View.GONE);controlRail.setVisibility(landscape?View.VISIBLE:View.GONE);
         }
+        // Always restore control visibility: PiP hides the dock and rails
+        // without changing the orientation, so an orientation-only update
+        // would leave them hidden after the user returns.
+        dock.setVisibility(landscape?View.GONE:View.VISIBLE);
+        statusRail.setVisibility(landscape?View.VISIBLE:View.GONE);controlRail.setVisibility(landscape?View.VISIBLE:View.GONE);
         int left=landscape?Math.max(dp(52),safeLeft+dp(8)):safeLeft;
-        int right=landscape?Math.max(dp(56),safeRight+dp(8)):safeRight;
+        int railRight=landscape?Math.max(dp(56),safeRight+dp(8)):safeRight;
+        // Landscape keeps the quick-action handle in its own strip beside the rail.
+        int right=landscape?railRight+dp(20):safeRight;
         FrameLayout.LayoutParams body=new FrameLayout.LayoutParams(-1,-1);
         body.setMargins(left,safeTop,right,safeBottom+(landscape?0:dp(48)));
         setFrame(mirrorBody,body);
@@ -1025,7 +1336,10 @@ public final class MainActivity extends Activity {
         // Rails occupy the original status/cutout band. Their contents avoid the
         // actual camera rectangles instead of wasting that whole side's height.
         setFrame(statusRail,new FrameLayout.LayoutParams(left,-1,Gravity.LEFT));
-        setFrame(controlRail,new FrameLayout.LayoutParams(right,-1,Gravity.RIGHT));
+        FrameLayout.LayoutParams railFrame=new FrameLayout.LayoutParams(railRight,-1,Gravity.RIGHT);
+        if(landscape)railFrame.rightMargin=dp(20);
+        setFrame(controlRail,railFrame);
+        if(quickDock!=null)quickDock.setVisibility(keyboardVisible&&landscape?View.GONE:View.VISIBLE);
         boolean side=keyboardVisible && landscape;
         mirrorBody.setOrientation(side?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
         LinearLayout.LayoutParams vp=(LinearLayout.LayoutParams)videoArea.getLayoutParams();
@@ -1130,6 +1444,8 @@ public final class MainActivity extends Activity {
         });
     }
     private void disconnect(String error) {
+        boolean wasMirroring = mirroring;
+        Profile lastProfile = profile;
         activeUsb=null;
         permissionForRuntimeMic=false;
         if(choicePopup!=null)choicePopup.dismiss();
@@ -1138,20 +1454,166 @@ public final class MainActivity extends Activity {
         Dialog editor=textDialog;textDialog=null;dismissEditorDialog(editor);
         if(remoteInput!=null)remoteInput.cancel();
         if(remoteKeyboard!=null)remoteKeyboard.reset();
+        hidePanHint();
+        stopKeepAlive();
         generation++; mirroring=false;keyboardVisible=false;
         ScrcpySession s = session; session = null; if (s != null) s.closeGracefully();
         errorMessage = error; showForm();
+        // If the connection ended while the app was in the background, retry
+        // with the same profile when the user comes back instead of leaving
+        // them on the start screen.
+        if (wasMirroring && backgrounded && lastProfile != null) {
+            reconnectProfile = lastProfile;
+            reconnectPending = true;
+        }
     }
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);if(pairingDialog!=null)pairingDialog.resize();boolean languageChanged=UiText.refresh();
         if(mirroring){remoteInput.cancel();remoteKeyboard.reset();syncOrientation();mirrorBody.post(() -> {updateMirrorLayout();mirrorRoot.requestApplyInsets();});if(languageChanged)refreshMirrorLanguage();}
         else if(languageChanged)refreshFormLanguage();
     }
-    @Override protected void onStop() { super.onStop(); if (mirroring) disconnect(UiText.text(R.string.left_the_remote_screen_connection_closed)); }
-    @Override protected void onResume(){super.onResume();resumed=true;completeUsbPermission();if(!mirroring && usbPicker!=null)updateTransportUi();}
+    @Override protected void onStart() {
+        super.onStart();
+        backgrounded=false;
+        lifecycleHandler.removeCallbacks(backgroundDisconnect);
+        stopKeepAlive();
+        if (reconnectPending && reconnectProfile != null && !mirroring) {
+            Profile retry = reconnectProfile;
+            reconnectProfile = null; reconnectPending = false; errorMessage = null;
+            connectProfile(retry);
+        }
+    }
+    @Override protected void onStop() {
+        super.onStop();
+        backgrounded=true;
+        if (!mirroring) return;
+        // PiP keeps the activity visible; the grace period only applies once
+        // the app really is in the background.
+        long grace = backgroundGraceMillis();
+        if (!inPip && grace > 0) lifecycleHandler.postDelayed(backgroundDisconnect, grace);
+        startKeepAlive();
+    }
+    @Override protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!mirroring) return;
+        // Start the foreground service while the activity is still allowed to
+        // do so, then let the system show the floating window if enabled.
+        startKeepAlive();
+        if (!inPip && pipOnLeave()) enterPipIfPossible();
+    }
+    private boolean pipOnLeave() { return prefs.getBoolean("pipOnLeave", true); }
+    private boolean audioKeepAliveEnabled() { return prefs.getBoolean("audioKeepAlive", true); }
+    private int backgroundGraceSeconds() { return prefs.getInt("backgroundGraceSeconds", 60); }
+    private long backgroundGraceMillis() { return backgroundGraceSeconds() * 1000L; }
+    private void startKeepAlive() {
+        if (!mirroring) return;
+        if (!keepAliveStarted) {
+            keepAliveStarted = true;
+            try { startForegroundService(new Intent(this, RemoteSessionService.class)); }
+            catch (RuntimeException e) { keepAliveStarted = false; }
+        }
+        // The audio channel is a fallback for the no-PiP path; PiP already
+        // keeps the activity and process active.
+        if (audioKeepAliveEnabled() && !pipOnLeave()) startKeepAliveAudio();
+        else stopKeepAliveAudio();
+    }
+    private void stopKeepAlive() {
+        stopKeepAliveAudio();
+        if (!keepAliveStarted) return;
+        keepAliveStarted = false;
+        try { stopService(new Intent(this, RemoteSessionService.class)); }
+        catch (RuntimeException ignored) {}
+    }
+    private void startKeepAliveAudio() {
+        if (keepAliveAudio != null) return;
+        try {
+            int rate = 44100, frames = rate;
+            byte[] silence = new byte[frames * 2];
+            AudioTrack track = new AudioTrack.Builder()
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                    .setAudioFormat(new AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(rate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setBufferSizeInBytes(silence.length)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build();
+            // A static track reports STATE_NO_STATIC_DATA until its buffer is
+            // filled; write first, then check initialization.
+            int written = track.write(silence, 0, silence.length);
+            if (written != silence.length || track.getState() != AudioTrack.STATE_INITIALIZED) {
+                android.util.Log.w("ScrcpyKeepAlive", "audio state=" + track.getState() + " written=" + written);
+                track.release(); return;
+            }
+            track.setLoopPoints(0, frames, -1);
+            track.setVolume(0f);
+            track.play();
+            keepAliveAudio = track;
+        } catch (RuntimeException e) {
+            android.util.Log.w("ScrcpyKeepAlive", "silent audio failed", e);
+        }
+    }
+    private void stopKeepAliveAudio() {
+        AudioTrack track = keepAliveAudio;
+        keepAliveAudio = null;
+        if (track == null) return;
+        try { track.stop(); } catch (RuntimeException ignored) {}
+        try { track.release(); } catch (RuntimeException ignored) {}
+    }
+    private boolean enterPipIfPossible() {
+        if (!mirroring || videoWidth <= 0 || videoHeight <= 0 || isInPictureInPictureMode()) return false;
+        try { return enterPictureInPictureMode(pipParams(videoWidth, videoHeight)); }
+        catch (RuntimeException e) { return false; }
+    }
+    private PictureInPictureParams pipParams(int w, int h) {
+        float ratio = (float) w / h;
+        if (ratio < 0.418f) w = Math.round(h * 0.418f);
+        else if (ratio > 2.39f) h = Math.round(w / 2.39f);
+        return new PictureInPictureParams.Builder().setAspectRatio(new Rational(w, h)).build();
+    }
+    private void updatePipParams() {
+        if (!inPip || videoWidth <= 0 || videoHeight <= 0) return;
+        try { setPictureInPictureParams(pipParams(videoWidth, videoHeight)); }
+        catch (RuntimeException ignored) {}
+    }
+    private void applyPipLayout() {
+        if (mirrorRoot == null || mirrorBody == null) return;
+        setFrame(mirrorBody, new FrameLayout.LayoutParams(-1, -1));
+        if (dock != null) dock.setVisibility(View.GONE);
+        if (statusRail != null) statusRail.setVisibility(View.GONE);
+        if (controlRail != null) controlRail.setVisibility(View.GONE);
+        if (quickDock != null) quickDock.setVisibility(View.GONE);
+        if (zoomSlider != null) zoomSlider.setVisibility(View.GONE);
+        fitVideo();
+    }
+    @Override public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration config) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, config);
+        inPip = isInPictureInPictureMode;
+        if (!mirroring) return;
+        if (inPip) {
+            if (quickTray != null) setTrayOpen(false);
+            showKeyboard(false);
+            applyPipLayout();
+        } else {
+            stopKeepAlive();
+            if (mirrorBody != null) mirrorBody.post(() -> { updateMirrorLayout(); if (mirrorRoot != null) mirrorRoot.requestApplyInsets(); });
+            updateZoomUi();
+            updateZoomSlider();
+        }
+    }
+    @Override protected void onDestroy() { lifecycleHandler.removeCallbacks(backgroundDisconnect); hidePanHint(); stopKeepAlive(); if(pairingDialog!=null)pairingDialog.close(); if(appSettingsDialog!=null)appSettingsDialog.dismiss();if(choicePopup!=null)choicePopup.dismiss();cancelUsbPermission();unregisterReceiver(usbEvents);if (session != null) session.close(); super.onDestroy(); }
+    @Override protected void onResume(){
+        super.onResume();resumed=true;stopKeepAlive();completeUsbPermission();
+        if(!mirroring && usbPicker!=null)updateTransportUi();
+        if(inPip && !isInPictureInPictureMode()){
+            // Some systems skip the PiP callback when the window is expanded.
+            inPip=false;updateMirrorLayout();updateZoomUi();updateZoomSlider();
+        }
+    }
     @Override protected void onPause(){resumed=false;super.onPause();}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);usbAttachedIntent(intent);}
-    @Override protected void onDestroy() { if(pairingDialog!=null)pairingDialog.close(); if(appSettingsDialog!=null)appSettingsDialog.dismiss();if(choicePopup!=null)choicePopup.dismiss();cancelUsbPermission();unregisterReceiver(usbEvents);if (session != null) session.close(); super.onDestroy(); }
     @Override public void onBackPressed() {
         if (mirroring) {
             android.util.Log.d("RemoteGesture", "LOCAL_BACK_FORWARD");
