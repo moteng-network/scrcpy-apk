@@ -63,7 +63,7 @@ final class ScrcpySession {
     private final java.util.concurrent.atomic.AtomicInteger audioEpoch=new java.util.concurrent.atomic.AtomicInteger(),micEpoch=new java.util.concurrent.atomic.AtomicInteger();
     private volatile boolean connectionReady,lastLandscape;
     private boolean micUploaded;
-    private String serverPath,micPath,micName;
+    private String serverPath,videoPath,micPath,micName;
 
     ScrcpySession(Context context, Profile profile, android.hardware.usb.UsbDevice usbDevice, Surface surface, Listener listener) {
         this.context = context.getApplicationContext(); this.profile = profile.copy();
@@ -97,15 +97,18 @@ final class ScrcpySession {
             listener.status(UiText.text(R.string.preparing_remote_service));
             String id = String.format(Locale.ROOT, "%08x", new java.security.SecureRandom().nextInt(0x7fffffff));
             serverPath="/data/local/tmp/scrcpy-apk-"+id+".jar";
+            videoPath="/data/local/tmp/scrcpy-apk-video-"+id+".jar";
             micPath="/data/local/tmp/scrcpy-mic-"+id+".apk";micName="scrcpy_mic_"+id;
-            deviceSettings=new RemoteDeviceSettings(connection,serverPath,micPath,this::fail,listener::warning);
+            deviceSettings=new RemoteDeviceSettings(connection,serverPath,videoPath,micPath,this::fail,listener::warning);
             deviceSettings.awake(profile.stayAwake);
             checkOpen();
             try(InputStream server=context.getAssets().open("scrcpy-server.jar")){push(connection,serverPath,server);}
+            // Cleanup unlinks its own JAR; retain a separate copy for audio toggles.
+            try(InputStream server=context.getAssets().open("scrcpy-server.jar")){push(connection,videoPath,server);}
             checkOpen();
-            String command = "CLASSPATH=" + serverPath + " app_process / com.genymobile.scrcpy.Server 5.0.1"
+            String command = "CLASSPATH=" + videoPath + " app_process / com.genymobile.scrcpy.Server 5.0.1"
                     + " scid=" + id + " tunnel_forward=true audio=false video=true"
-                    + " cleanup=false clipboard_autosync=false power_on=true" + profile.serverOptions();
+                    + " cleanup=true clipboard_autosync=false power_on=true" + profile.serverOptions();
             AdbStream shell = connection.open("shell:" + RemoteServerProcess.owned(command));
             new Thread(() -> {
                 try {
@@ -308,7 +311,10 @@ final class ScrcpySession {
             }
         });}catch(java.util.concurrent.RejectedExecutionException ignored){}
     }
+    void expandNotifications() { send(new byte[]{5}); }
     void expandSettings() { send(new byte[]{6}); }
+    void setDisplayPower(boolean on) { send(on?Protocol.wakeDisplay():Protocol.displayPower(false)); }
+    void pressPowerKey() { send(Protocol.powerKey()); }
     void touch(int action, long pointer, int x, int y, int w, int h, float pressure) {
         send(Protocol.touch(action, pointer, x, y, w, h, pressure));
     }

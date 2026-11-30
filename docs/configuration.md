@@ -13,6 +13,8 @@
 | `profiles` | 已保存完整配置的 JSON 数组字符串 |
 | `language` | 全局语言：`system` / `zh` / `en`，默认 `system`，不属于某台主机 |
 | `localName` | 全局本机名称，默认系统设备名 / 机型；备注使用 1–120 字节 UTF-8，空白转下划线，不属于连接配置 |
+| `controls.tray.open` / `pinned` / `more` | 全局托盘展开 / 钉住 / 更多操作状态，默认关闭，不属于单台设备配置 |
+| `controls.tray.anchorX` / `anchorY` | 托盘右上角相对视频区域的归一化位置，拖动结束时保存；还原时限制在当前视口内 |
 | ADB 身份 | 应用私有文件 `adb-private` / `adb-public`，TCP、USB 和无线 TLS 配对共用 |
 
 应用关闭系统数据备份。覆盖升级保留数据和 ADB 身份；卸载 / 清除数据会丢失配置和密钥。不要把应用私有数据、真实地址、USB 序列号或密钥写入仓库与公开证据。

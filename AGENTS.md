@@ -9,7 +9,7 @@
 | 了解产品、操作方式与限制 | [使用说明](docs/usage.md) | `MainActivity`、`RemoteKeyboard` |
 | 修改连接、视频、ADB 或关闭行为 | [架构与约束](docs/architecture.md) | `ScrcpySession`、`UsbAdb*`、`com/tananaev/adblib/` |
 | 修改配置、默认值、语言或兼容旧数据 | [配置与数据](docs/configuration.md) | `Profile`、`MainActivity`、`UiText` |
-| 修改导航、边缘手势、键盘、横屏布局 | [架构与约束](docs/architecture.md)、[验证指南](docs/testing.md) | `RemoteInputView`、`EdgeGesture`、`RemoteKeyboard`、`KeyboardState`、`SafeRail` |
+| 修改导航、边缘手势、键盘、横屏布局 | [架构与约束](docs/architecture.md)、[验证指南](docs/testing.md) | `QuickActionTray`、`RemoteInputView`、`EdgeGesture`、`RemoteKeyboard`、`KeyboardState`、`SafeRail` |
 | 修改声音、麦克风或远端旋转 | [架构与约束](docs/architecture.md)、[验证指南](docs/testing.md) | `AudioForwarder`、`MicForwarder`、`MicServer`、`RemoteDeviceSettings` |
 | 准备开发环境、构建 | [开发指南](docs/development.md) | `app/build.gradle`、`scripts/prepare-server.sh` |
 | 调查连接、设备、声音故障 | [排障指南](docs/troubleshooting.md) | 按日志标签定位 |

@@ -4,6 +4,7 @@
 
 View and control an Android device from another Android phone over network ADB or a USB cable. The client handles the connection, video decoding and input directly, with no computer relay or permanently installed app on the remote device.
 
+- Move and pin the quick-action tray, remember its position and expansion, and use remote wake and power-key controls.
 - Wireless debugging with QR / six-digit code pairing, port discovery, TLS connections and a customizable local device name.
 - Save and switch complete device profiles, with H.264 / H.265 and video quality presets.
 - Touch, multitouch, Back / Home / Recents, edge gestures and a six-row QWERTY keyboard.

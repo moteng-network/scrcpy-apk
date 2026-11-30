@@ -20,7 +20,7 @@ P.add_argument('--client', required=True, help='AVD adb serial')
 P.add_argument('--target', required=True, help='target adb serial, already authorized on this host')
 P.add_argument('--host', required=True, help='target address reachable from AVD')
 P.add_argument('--port', type=int, default=5555)
-P.add_argument('--phase', choices=['all', 'lifecycle', 'ui', 'controls', 'keyboard', 'keyboard-layout', 'manual-rotation', 'manual-rotation-controls', 'usb-ui', 'app-settings', 'configs', 'insets', 'appearance', 'dialogs', 'text-dialogs', 'landscape', 'rotation', 'audio', 'runtime', 'language', 'language-live', 'audio-runtime'], default='all',
+P.add_argument('--phase', choices=['tray-layout', 'tray', 'all', 'lifecycle', 'ui', 'controls', 'keyboard', 'keyboard-layout', 'manual-rotation', 'manual-rotation-controls', 'usb-ui', 'app-settings', 'configs', 'insets', 'appearance', 'dialogs', 'text-dialogs', 'landscape', 'rotation', 'audio', 'runtime', 'language', 'language-live', 'audio-runtime'], default='all',
                help='Run core, lifecycle, UI, controls, keyboard, configs, insets, appearance, or dialogs checks')
 P.add_argument('--apk', type=Path, help='Client APK to install; defaults to the debug build output')
 P.add_argument('--output', required=True, type=Path, help='artifacts directory outside the repository')
@@ -131,10 +131,12 @@ def top():
         root = dump()
         if find(text='远程控制', root=root) is not None or find(text='Remote control',root=root) is not None:
             return root
-        l,t,r,b=map(int,re.findall(r'\d+',find(rid='form_scroll',root=root).get('bounds')))
-        shell(a.client,'input','swipe',(l+r)//2,t+40,(l+r)//2,b-40,350)
+        scroll=find(rid='form_scroll',root=root)
+        if scroll is not None:
+            l,t,r,b=map(int,re.findall(r'\d+',scroll.get('bounds')))
+            shell(a.client,'input','swipe',(l+r)//2,t+40,(l+r)//2,b-40,350)
         time.sleep(.3)
-    raise AssertionError('Form did not scroll to device fields')
+    raise AssertionError('Form did not become available or scroll to device fields')
 
 
 def form_language(option):
@@ -1426,6 +1428,111 @@ def verify_dialogs(text_only=False):
     record('landscape text editor keeps footer above IME; cancel retains live session; backgrounding dismisses editor and cleanup preserves saved configs')
 
 
+def verify_tray(layout_only=False):
+    def bounds(node):
+        assert node is not None, 'Missing tray element'
+        return tuple(map(int,re.findall(r'-?\d+',node.get('bounds'))))
+    def tray_item(rid):
+        for attempt in range(10):
+            root=dump();node=find(rid=rid,root=root);scroll=find(rid='tray_scroll',root=root)
+            if node is not None:
+                l,t,r,b=bounds(node)
+                if r>l and b>t:
+                    if scroll is None:return node
+                    sl,st,sr,sb=bounds(scroll)
+                    if t>=st and b<=sb:return node
+            assert scroll is not None, 'Tray scroll is not available'
+            l,t,r,b=bounds(scroll);x=(l+r)//2
+            if attempt%6<3:shell(a.client,'input','swipe',x,b-10,x,t+10,250)
+            else:shell(a.client,'input','swipe',x,t+10,x,b-10,250)
+        raise AssertionError('Tray action is not reachable: '+rid)
+    def press(rid):click(tray_item(rid))
+    def prefs():
+        root=ET.fromstring(shell(a.client,'run-as',PKG,'cat','shared_prefs/connections.xml'))
+        return {n.get('name'):n.get('value',n.text) for n in root}
+    def wakefulness(expected):
+        end=time.monotonic()+10
+        while time.monotonic()<end:
+            if 'mWakefulness='+expected in shell(a.target,'dumpsys','power'):return
+            time.sleep(.25)
+        raise AssertionError('Remote did not become '+expected)
+    def inside():
+        root=dump();area=bounds(find(rid='quick_tray',root=root));head=bounds(find(rid='tray_drag',root=root))
+        assert area[0]<=head[0]<head[2]<=area[2] and area[1]<=head[1]<head[3]<=area[3],(area,head)
+        return head
+    connect();start_probe();pid=core_pid()
+    click(find(rid='tray_toggle'));press('tray_more')
+    if not layout_only:
+        for rid in ['tray_back','tray_home','tray_recents','tray_left','tray_right','tray_notifications','tray_settings','tray_text','tray_pip','tray_screen_off','tray_screen_on','tray_power']:
+            assert tray_item(rid).get('enabled')=='true',rid
+        screenshot('tray-portrait')
+        start_probe();adb(a.target,'logcat','-c')
+        l,t,r,b=bounds(find(desc='远控触控区'));x=l+(r-l)//5;y=t+(b-t)//3
+        shell(a.client,'input','swipe',x,y,x,y+120,300);assert_log('TOUCH_DOWN');assert_log('TOUCH 1')
+        press('tray_home')
+        assert PROBE not in next(line for line in resumed().splitlines() if 'topResumedActivity=' in line)
+        start_probe();press('tray_back')
+        assert PROBE not in next(line for line in resumed().splitlines() if 'topResumedActivity=' in line)
+        start_probe()
+        record('tray overlay leaves ordinary video touches usable; Home and Back icons navigate the actual remote Android')
+        press('tray_screen_off');time.sleep(.5);wakefulness('Awake');assert core_pid()==pid
+        press('tray_screen_on');press('tray_screen_on');wakefulness('Awake')
+        press('tray_power');wakefulness('Asleep');press('tray_screen_on');wakefulness('Awake');assert core_pid()==pid
+        record('tray screen-off keeps mirroring alive; repeated wake is idempotent; power key sleeps Android and wake restores Awake over the live control channel')
+        press('tray_notifications');time.sleep(.5)
+        focus=shell(a.target,'dumpsys','window')
+        assert any('NotificationShade' in line or 'StatusBar' in line for line in focus.splitlines() if 'mCurrentFocus=' in line), 'Notifications did not open remotely'
+        shell(a.target,'cmd','statusbar','collapse');press('tray_settings');time.sleep(.5)
+        focus=shell(a.target,'dumpsys','window')
+        assert any('NotificationShade' in line or 'StatusBar' in line for line in focus.splitlines() if 'mCurrentFocus=' in line), 'Quick Settings did not open remotely'
+        shell(a.target,'cmd','statusbar','collapse')
+        press('tray_text');assert find(desc='发送文本') is not None;tap('取消')
+        before=find(rid='tray_zoom_percent').get('text');press('tray_zoom_in')
+        assert find(rid='tray_zoom_percent').get('text')!=before
+        press('tray_fit');assert find(rid='tray_zoom_percent').get('text')==before
+        record('tray notification and Quick Settings buttons reach Android; text editor and local zoom work without replacing the video session')
+    # Raw pointer coordinates remain stable while the dock translates.
+    for dx,dy in [(-96,-40),(48,20),(-32,0)]:
+        old=inside();x=(old[0]+old[2])//2;y=(old[1]+old[3])//2
+        shell(a.client,'input','swipe',x,y,x+dx,y+dy,450)
+        new=inside();assert abs(new[0]-old[0]-dx)<=3 and abs(new[1]-old[1]-dy)<=3,(old,new,dx,dy)
+    click(find(rid='tray_pin'));assert find(rid='tray_toggle') is None
+    expected=prefs();assert expected['controls.tray.pinned']=='true' and expected['controls.tray.more']=='true' and expected['controls.tray.open']=='true'
+    assert float(expected['controls.tray.anchorX'])>0 and float(expected['controls.tray.anchorY'])>=0
+    screenshot('tray-dragged-pinned')
+    record('tray follows repeated left/right drags exactly and saves normalized position, pin, expansion and more-actions preferences')
+    for orientation in [1,3,0]:
+        shell(a.client,'settings','put','system','user_rotation',orientation);time.sleep(.7);inside();tray_item('tray_power');screenshot('tray-orientation-'+str(orientation))
+    shell(a.client,'wm','size','1080x1600');time.sleep(.7);inside();tray_item('tray_disconnect');screenshot('tray-short-screen')
+    shell(a.client,'wm','size','1600x2560');time.sleep(.7);inside();tray_item('tray_power');screenshot('tray-tablet')
+    shell(a.client,'wm','size','reset');time.sleep(.7);inside()
+    record('pinned tray stays in the video viewport in both landscape directions, short windows and tablet size; actions remain scrollable and reachable')
+    # Language changes rebuild labels in place and leave the existing server alone.
+    runtime_open();click(find(rid='language_picker'));click(find(desc='English'));click(find(rid='runtime_done'))
+    assert find(text='Quick actions') is not None and core_pid()==pid
+    screenshot('tray-english')
+    runtime_open();click(find(rid='language_picker'));click(find(desc='简体中文'));click(find(rid='runtime_done'))
+    press('tray_pip');time.sleep(1)
+    assert 'mode=pinned' in shell(a.client,'dumpsys','activity','activities'), 'Tray did not enter real Picture in Picture'
+    assert prefs()['controls.tray.open']==expected['controls.tray.open']
+    shell(a.client,'am','start','-n',PKG+'/.MainActivity');time.sleep(1);wait_connected();inside();assert core_pid()==pid
+    record('live language switch preserves the video session; explicit Picture in Picture keeps tray preferences and returns to the pinned panel')
+    press('tray_disconnect');tap('确认断开')
+    shell(a.client,'am','force-stop',PKG);shell(a.client,'am','start','-n',PKG+'/.MainActivity');time.sleep(.5)
+    connect();inside();assert find(rid='tray_toggle') is None
+    restored=prefs()
+    for key in ['open','pinned','more','anchorX','anchorY']:
+        assert restored['controls.tray.'+key]==expected['controls.tray.'+key],key
+    record('tray preferences survive a full app process restart and a new real video connection')
+    press('tray_disconnect');tap('确认断开');bottom();tap('仅观看');connect()
+    for rid in ['tray_back','tray_home','tray_recents','tray_left','tray_right','tray_notifications','tray_settings','tray_text','tray_screen_off','tray_screen_on','tray_power']:
+        assert tray_item(rid).get('enabled')=='false',rid
+    for rid in ['tray_zoom_in','tray_zoom_out','tray_fit','tray_actual','tray_pip','tray_disconnect']:
+        assert tray_item(rid).get('enabled')=='true',rid
+    screenshot('tray-view-only');press('tray_disconnect');tap('确认断开')
+    record('view-only disables every remote tray action while local zoom, Picture in Picture and disconnect remain usable')
+
+
 try:
     # All form helpers use portrait coordinates. Normalize after snapshotting,
     # including when a previous interrupted run left the client in landscape.
@@ -1433,6 +1540,14 @@ try:
     shell(a.client,'settings','put','system','accelerometer_rotation',0)
     shell(a.client,'settings','put','system','user_rotation',0)
     adb(a.client, 'install', '-r', client_apk)
+    if a.phase in ['tray','tray-layout']:
+        # This phase owns its AVD and establishes a clean tray baseline before testing restart persistence.
+        existing=subprocess.run(['adb','-s',a.client,'shell','run-as',PKG,'cat','shared_prefs/connections.xml'],capture_output=True,timeout=15)
+        if existing.returncode==0:
+            prefs_xml=ET.fromstring(existing.stdout)
+            for item in list(prefs_xml):
+                if item.get('name','').startswith('controls.tray.'):prefs_xml.remove(item)
+            subprocess.run(['adb','-s',a.client,'shell','run-as',PKG,'sh','-c',shlex.quote('cat > shared_prefs/connections.xml')],input=ET.tostring(prefs_xml,encoding='utf-8',xml_declaration=True),check=True,timeout=15)
     adb(a.target, 'install', '-r', ROOT / 'validation/probe/build/outputs/apk/debug/probe-debug.apk')
     shell(a.target, 'input', 'keyevent', 224)
     shell(a.target, 'wm', 'dismiss-keyguard')
@@ -1451,6 +1566,9 @@ try:
     if a.phase!='audio':
         node=find(text='转发本机麦克风')
         if node is not None and node.get('checked')=='true':click(node)
+    if a.phase in ['tray','tray-layout']:
+        verify_tray(a.phase=='tray-layout')
+        sys.exit(0)
     if a.phase == 'app-settings':
         verify_app_settings()
         sys.exit(0)
@@ -1668,7 +1786,7 @@ except Exception:
         print('Failure capture unavailable:',e,flush=True)
     raise
 finally:
-    if a.phase in ['ui','appearance','dialogs','text-dialogs','language']:
+    if a.phase in ['tray','tray-layout','ui','appearance','dialogs','text-dialogs','language']:
         try:shell(a.client, 'wm', 'size', 'reset')
         except (subprocess.SubprocessError,OSError) as e:print('Display cleanup pending:',e,flush=True)
     for (serial,key), value in rotation_settings.items():

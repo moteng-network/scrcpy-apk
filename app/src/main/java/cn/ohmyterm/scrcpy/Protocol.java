@@ -40,6 +40,15 @@ final class Protocol {
                 .put((byte) 1).putInt(utf8.length).put(utf8).array();
     }
 
+    // scrcpy 5.0.1 takes a boolean; the legacy SurfaceControl enum is not the wire format.
+    static byte[] displayPower(boolean on) { return new byte[]{10,(byte)(on?1:0)}; }
+    static byte[] wakeDisplay() { return displayAndKey(224); }
+    static byte[] powerKey() { return displayAndKey(26); }
+    private static byte[] displayAndKey(int keycode) {
+        // Clear keepDisplayPowerOff before the key-up can schedule another display-off.
+        return ByteBuffer.allocate(30).put(displayPower(true)).put(chord(keycode,0)).array();
+    }
+
     static byte[] touch(int action, long pointer, int x, int y, int width, int height, float pressure) {
         return ByteBuffer.allocate(32).put((byte) 2).put((byte) action).putLong(pointer)
                 .putInt(x).putInt(y).putShort((short) width).putShort((short) height)

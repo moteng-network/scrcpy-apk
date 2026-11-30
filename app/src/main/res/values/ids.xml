@@ -41,4 +41,28 @@
     <item name="pair_status" type="id"/>
     <item name="pair_action" type="id"/>
     <item name="local_device_name" type="id"/>
+    <item name="quick_tray" type="id"/>
+    <item name="tray_drag" type="id"/>
+    <item name="tray_pin" type="id"/>
+    <item name="tray_scroll" type="id"/>
+    <item name="tray_zoom_percent" type="id"/>
+    <item name="tray_more" type="id"/>
+    <item name="tray_toggle" type="id"/>
+    <item name="tray_back" type="id"/>
+    <item name="tray_home" type="id"/>
+    <item name="tray_recents" type="id"/>
+    <item name="tray_left" type="id"/>
+    <item name="tray_right" type="id"/>
+    <item name="tray_zoom_out" type="id"/>
+    <item name="tray_zoom_in" type="id"/>
+    <item name="tray_fit" type="id"/>
+    <item name="tray_actual" type="id"/>
+    <item name="tray_notifications" type="id"/>
+    <item name="tray_settings" type="id"/>
+    <item name="tray_text" type="id"/>
+    <item name="tray_pip" type="id"/>
+    <item name="tray_screen_off" type="id"/>
+    <item name="tray_screen_on" type="id"/>
+    <item name="tray_power" type="id"/>
+    <item name="tray_disconnect" type="id"/>
 </resources>

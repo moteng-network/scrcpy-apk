@@ -212,4 +212,22 @@
     <string name="fit_to_screen">"适应屏幕"</string>
     <string name="actual_size">"100%"</string>
     <string name="zoom_slider">"缩放滑块"</string>
+    <string name="tray_title">快捷操作</string>
+    <string name="tray_drag">拖动面板</string>
+    <string name="tray_pin">钉住面板</string>
+    <string name="tray_unpin">取消钉住</string>
+    <string name="tray_more">更多操作</string>
+    <string name="tray_less">收起更多</string>
+    <string name="tray_back">返回</string>
+    <string name="tray_home">主页</string>
+    <string name="tray_notifications">通知栏</string>
+    <string name="tray_settings">快捷设置</string>
+    <string name="tray_text">输入文字</string>
+    <string name="tray_pip">画中画</string>
+    <string name="tray_screen_off">熄屏</string>
+    <string name="tray_screen_on">亮屏</string>
+    <string name="tray_power">电源键</string>
+    <string name="tray_screen_hint">熄屏仅关闭远端显示，远控继续</string>
+    <string name="tray_screen_off_requested">已发送熄屏指令 · 远控继续</string>
+    <string name="tray_pip_unavailable">画中画不可用</string>
 </resources>

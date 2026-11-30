@@ -212,4 +212,22 @@
     <string name="fit_to_screen">"Fit screen"</string>
     <string name="actual_size">"100%"</string>
     <string name="zoom_slider">"Zoom slider"</string>
+    <string name="tray_title">Quick actions</string>
+    <string name="tray_drag">Move panel</string>
+    <string name="tray_pin">Pin panel</string>
+    <string name="tray_unpin">Unpin panel</string>
+    <string name="tray_more">More</string>
+    <string name="tray_less">Less</string>
+    <string name="tray_back">Back</string>
+    <string name="tray_home">Home</string>
+    <string name="tray_notifications">Notifications</string>
+    <string name="tray_settings">Quick settings</string>
+    <string name="tray_text">Enter text</string>
+    <string name="tray_pip">Picture in picture</string>
+    <string name="tray_screen_off">Screen off</string>
+    <string name="tray_screen_on">Wake screen</string>
+    <string name="tray_power">Power key</string>
+    <string name="tray_screen_hint">Screen off keeps remote control running</string>
+    <string name="tray_screen_off_requested">Screen-off requested · control continues</string>
+    <string name="tray_pip_unavailable">Picture in picture is unavailable</string>
 </resources>

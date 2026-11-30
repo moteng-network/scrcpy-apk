@@ -39,7 +39,7 @@ scripts/start-avd.sh '<avd-name>' '<console-port>'
 export ADB_SERVER_SOCKET=tcp:127.0.0.1:5039
 export SCRCPY_CLIENT_SERIAL='<client-avd-serial>'
 export SCRCPY_TARGET_SERIAL='<target-avd-serial>'
-adb start-server
+env -u ADB_SERVER_SOCKET adb -P 5039 start-server
 adb devices
 adb -s "$SCRCPY_TARGET_SERIAL" tcpip 5555
 adb -s "$SCRCPY_TARGET_SERIAL" forward tcp:15555 tcp:5555
@@ -75,6 +75,8 @@ python3 scripts/verify-avd.py \
 | 阶段 | 主要覆盖 |
 | --- | --- |
 | `--phase all` | 核心端到端流程 |
+| `--phase tray-layout` | 托盘拖动 / 重启持久化、横竖屏 / 短窗 / 平板、中英文、画中画与仅观看；复用真实连接，便于布局修复后的定向回归 |
+| `--phase tray` | 真实连接上的托盘图标 / 导航 / 触摸穿透、通知与快捷设置、熄屏 / 唤醒 / 电源键、拖动、钉住 / 位置 / 展开状态持久化、横竖屏与短窗 / 平板、语言、画中画和仅观看 |
 | `--phase lifecycle` | 后台断开、释放触点、取消后重连、远端服务退出 |
 | `--phase ui` | 配置页与边缘手势 |
 | `--phase controls` | 虚拟导航、四边动作、完整键盘与横屏 |

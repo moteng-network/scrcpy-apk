@@ -18,7 +18,7 @@ final class RemoteDeviceSettings {
     private volatile boolean stopping;
     private Boolean rotationRequested,awakeRequested;
     private boolean manuallyRotated;
-    RemoteDeviceSettings(AdbConnection connection,String serverPath,String micPath,Consumer<String> error,Consumer<String> warning)throws Exception {
+    RemoteDeviceSettings(AdbConnection connection,String serverPath,String videoPath,String micPath,Consumer<String> error,Consumer<String> warning)throws Exception {
         // Complete all command substitutions before installing EXIT: mksh
         // inherits EXIT in subshells and must not restore settings during init.
         String command="a=$(settings get system accelerometer_rotation </dev/null); r=$(settings get system user_rotation </dev/null); "
@@ -29,7 +29,7 @@ final class RemoteDeviceSettings {
                 +"if [ \"$a\" = null ]; then settings delete system accelerometer_rotation </dev/null; else settings put system accelerometer_rotation \"$a\" </dev/null; fi; rd=0; fi; }; "
                 +"restore_awake(){ if [ \"$wd\" = 1 ]; then if [ \"$v\" = null ]; then settings delete global stay_on_while_plugged_in </dev/null; else settings put global stay_on_while_plugged_in \"$v\" </dev/null; fi; wd=0; fi; }; "
                 +"apply_rotation(){ rd=1; if [ \"$sdk\" -ge 29 ]; then wm user-rotation lock \"$1\" </dev/null; else settings put system accelerometer_rotation 0 </dev/null; settings put system user_rotation \"$1\" </dev/null; fi; }; "
-                +"trap 'restore_rotation; restore_awake; rm -f "+serverPath+" "+micPath+"' EXIT; trap 'exit' HUP INT TERM; echo READY; "
+                +"trap 'restore_rotation; restore_awake; rm -f "+serverPath+" "+videoPath+" "+micPath+"' EXIT; trap 'exit' HUP INT TERM; echo READY; "
                 +"while IFS= read -r d; do case \"$d\" in q) break;; r) restore_rotation;; "
                 +"w0) restore_awake;; w1) wd=1; settings put global stay_on_while_plugged_in 7 </dev/null;; "
                 +"0|1) manual=; if [ \"$w\" -gt \"$h\" ]; then d=$((1-d)); fi; apply_rotation \"$d\";; "

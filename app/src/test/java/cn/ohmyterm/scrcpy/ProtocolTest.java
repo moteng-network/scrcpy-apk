@@ -14,6 +14,19 @@ public class ProtocolTest {
             assertEquals(0,b.getInt());assertEquals(metas[i],b.getInt());
         }
     }
+    @Test public void displayPowerAndWakeUseBooleanAndClearForcedOffBeforeKeys() {
+        assertArrayEquals(new byte[]{10,0},Protocol.displayPower(false));
+        assertArrayEquals(new byte[]{10,1},Protocol.displayPower(true));
+        byte[][] sequences={Protocol.wakeDisplay(),Protocol.powerKey()};int[] codes={224,26};
+        for(int i=0;i<sequences.length;i++) {
+            ByteBuffer b=ByteBuffer.wrap(sequences[i]);assertEquals(30,b.remaining());
+            assertEquals(10,b.get());assertEquals(1,b.get());
+            for(int action=0;action<2;action++) {
+                assertEquals(0,b.get());assertEquals(action,b.get());assertEquals(codes[i],b.getInt());
+                assertEquals(0,b.getInt());assertEquals(0,b.getInt());
+            }
+        }
+    }
     @Test public void keyMatchesScrcpyWireFormat() {
         assertArrayEquals(new byte[]{0,0,0,0,0,82,0,0,0,0,0,0,0,0}, Protocol.key(0,82));
         byte[] up = Protocol.key(1,4); assertEquals(14,up.length); assertEquals(1,up[1]); assertEquals(4,up[5]);

@@ -37,6 +37,7 @@ flowchart LR
 | `Protocol.java` | scrcpy 按键 / 组合键、触控、剪贴板控制消息编码 |
 | `UsbAdb.java`、`UsbAdbStreams.java` | ADB 接口与 Bulk 端点识别、USB 请求、ADB 包边界、取消和资源释放 |
 | `RemoteInputView.java`、`EdgeGesture.java` | 多指事件、缩放后的画面坐标映射、边缘动作、双指平移和触点释放 |
+| `QuickActionTray.java` | 快捷托盘图标、操作分组、滚动高度、拖动和全局状态还原；移动时只更新托盘平移，不重新布局视频；松手应用最终坐标后再保存 |
 | `ZoomSlider.java` | 黑边中的缩放滑块，竖排 / 横排绘制与拖动 |
 | `RemoteKeyboard.java`、`KeyboardState.java` | 六行键盘、滑动字符、修饰键锁定、连续按键 |
 | `SafeRail.java`、`ScrollHintView.java` | 横屏圆角 / 摄像头避让；配置页剩余内容提示 |
@@ -101,3 +102,7 @@ server 固定为官方 scrcpy 5.0.1。下载、握手版本、参数、视频头
 配对与后续 ADB 连接加载同一个 `AdbIdentity`。传统授权公钥备注和配对公钥备注均使用本机名称。TCP 收到 STLS 后回复并在原 Socket 上升级；USB 沿用原始字节流。TLS 使用 ADB 自签名证书规则，不使用网页证书校验；配对秘密通过 TLS exporter 绑定当前连接，后续由远端验证已配对的 RSA 身份。
 
 BoringSSL 的所有内存 BIO 操作与输出记录在同一锁内，阻塞 Socket 读取在锁外，避免视频读取卡住控制写入。关闭时先关 Socket 解除等待，再在锁内释放 SSL。JNI 指针只由传输拥有。配对有 45 秒总超时，取消 / 模式切换 / Activity 销毁关闭连接，过期结果不能更新新页面。mDNS 解析串行处理，服务消失 / 页面关闭停止使用其结果。
+
+### 托盘的屏幕控制
+
+`Protocol.displayPower()` 编码 scrcpy 5.0.1 的 type 10 与一字节布尔值；亮屏将它与 KEYCODE_WAKEUP (224) 的按下 / 松开合成同一控制队列项。先清除服务的 `keepDisplayPowerOff`，再唤醒，避免按键松开后服务再次关闭显示。电源键改用 KEYCODE_POWER (26)，保留系统休眠 / 唤醒切换。仅观看由界面和控制队列共同禁止输入。视频服务启用 `cleanup=true`，异常退出也由上游清理进程请求恢复显示；音频保留另一份会话专属 JAR，避免视频清理删除音频后续启用所需的文件。远端设置服务退出时只删除本会话的两份服务与麦克风文件。

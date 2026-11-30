@@ -113,10 +113,7 @@ public final class MainActivity extends Activity {
     private TextureView surface;
     private Surface videoSurface;
     private ZoomSlider zoomSlider;
-    private LinearLayout quickDock, quickTray;
-    private TextView quickHandle, zoomLabel;
-    private Button quickRotateLeft, quickRotateRight, quickZoomOut, quickZoomIn, quickFit, quickActual, quickDisconnect;
-    private boolean trayOpen;
+    private QuickActionTray quickTray;
     private float zoom = 1f, panX, panY;
     private TextView connectionStatus, configLabel;
     private String errorMessage;
@@ -1019,7 +1016,7 @@ public final class MainActivity extends Activity {
             if (r-l!=or-ol || b-t!=ob-ot) {view.post(view::requestApplyInsets);view.post(this::updateMirrorLayout);}
         });
         updateMirrorLayout();enterRemoteFullscreen(); root.requestApplyInsets();
-        buildQuickPanel(root,p);
+        buildQuickPanel(p);
     }
     private void openSession(int token,Profile p,UsbDevice usb,Surface target) {
         session = new ScrcpySession(MainActivity.this, p, usb, target, new ScrcpySession.Listener() {
@@ -1087,7 +1084,6 @@ public final class MainActivity extends Activity {
                 || prefs.getBoolean("panHintShown", false)) return;
         prefs.edit().putBoolean("panHintShown", true).apply();
         hidePanHint();
-        if (trayOpen) setTrayOpen(false);
         LinearLayout hint = column();
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(dp(16), dp(10), dp(16), dp(10));
@@ -1164,7 +1160,7 @@ public final class MainActivity extends Activity {
     private void updateZoomUi() {
         if(fitScale()<=0) return;
         String percent = Math.round(fitScale() * zoom * 100) + "%";
-        if(zoomLabel!=null) zoomLabel.setText(percent);
+        if(quickTray!=null) quickTray.setZoomLabel(percent);
         if(zoomSlider!=null){zoomSlider.setLabel(percent);zoomSlider.setFitProgress(zoomProgress(1f));zoomSlider.setProgress(zoomProgress(zoom),false);}
     }
     private void updateZoomSlider() {
@@ -1201,97 +1197,34 @@ public final class MainActivity extends Activity {
         zoomSlider.setFitProgress(zoomProgress(1f));
         zoomSlider.setProgress(zoomProgress(zoom),false);
     }
-    private Button trayButton(String text, boolean danger) {
-        Button b=button(text,false);b.setTextSize(12);b.setPadding(dp(2),0,dp(2),0);
-        b.setBackground(background(danger?0xff352a31:0xff243642,10));
-        if(danger)b.setTextColor(0xffffb6aa);
-        return b;
+    private void buildQuickPanel(Profile p) {
+        quickTray=new QuickActionTray(this,prefs,p.viewOnly,this::quickAction);
+        videoArea.addView(quickTray,new FrameLayout.LayoutParams(-1,-1));updateZoomUi();
     }
-    private void trayCell(LinearLayout row, View view, float weight, int endMargin) {
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(36),weight);
-        if(endMargin>0)lp.setMarginEnd(dp(endMargin));
-        row.addView(view,lp);
-    }
-    private void buildQuickPanel(FrameLayout root,Profile p) {
-        trayOpen=false;
-        quickDock=new LinearLayout(this);quickDock.setOrientation(LinearLayout.HORIZONTAL);quickDock.setGravity(Gravity.CENTER_VERTICAL);
-        root.addView(quickDock,new FrameLayout.LayoutParams(-2,-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL));
-        quickTray=column();quickTray.setVisibility(View.GONE);quickTray.setPadding(dp(10),dp(10),dp(10),dp(10));
-        quickTray.setBackground(background(0xee17232d,16));
-        LinearLayout.LayoutParams trayParams=new LinearLayout.LayoutParams(dp(200),-2);trayParams.setMarginEnd(dp(6));
-        quickDock.addView(quickTray,trayParams);
-        LinearLayout rotateRow=row();
-        quickRotateLeft=trayButton(UiText.text(R.string.rotate_left),false);
-        quickRotateRight=trayButton(UiText.text(R.string.rotate_right),false);
-        quickRotateLeft.setEnabled(!p.viewOnly);quickRotateLeft.setAlpha(p.viewOnly?.4f:1);
-        quickRotateRight.setEnabled(!p.viewOnly);quickRotateRight.setAlpha(p.viewOnly?.4f:1);
-        quickRotateLeft.setOnClickListener(v -> {if(session!=null)session.rotate(false);});
-        quickRotateRight.setOnClickListener(v -> {if(session!=null)session.rotate(true);});
-        trayCell(rotateRow,quickRotateLeft,1,4);trayCell(rotateRow,quickRotateRight,1,0);
-        quickTray.addView(rotateRow,new LinearLayout.LayoutParams(-1,dp(36)));
-        LinearLayout zoomRow=row();
-        LinearLayout.LayoutParams zoomParams=new LinearLayout.LayoutParams(-1,dp(36));zoomParams.topMargin=dp(4);
-        quickTray.addView(zoomRow,zoomParams);
-        quickZoomOut=trayButton("−",false);quickZoomIn=trayButton("+",false);
-        quickZoomOut.setContentDescription(UiText.text(R.string.zoom_out));
-        quickZoomIn.setContentDescription(UiText.text(R.string.zoom_in));
-        quickZoomOut.setOnClickListener(v -> setZoom(zoom/1.25f));
-        quickZoomIn.setOnClickListener(v -> setZoom(zoom*1.25f));
-        zoomLabel=label("100%",13,TEXT);zoomLabel.setGravity(Gravity.CENTER);zoomLabel.setTypeface(null,Typeface.BOLD);
-        trayCell(zoomRow,quickZoomOut,1,4);
-        zoomRow.addView(zoomLabel,new LinearLayout.LayoutParams(0,dp(36),1.2f));
-        trayCell(zoomRow,quickZoomIn,1,0);
-        LinearLayout modeRow=row();
-        LinearLayout.LayoutParams modeParams=new LinearLayout.LayoutParams(-1,dp(36));modeParams.topMargin=dp(4);
-        quickTray.addView(modeRow,modeParams);
-        quickFit=trayButton(UiText.text(R.string.fit_to_screen),false);
-        quickActual=trayButton(UiText.text(R.string.actual_size),false);
-        quickFit.setOnClickListener(v -> setZoom(1f));
-        quickActual.setOnClickListener(v -> {float fit=fitScale();if(fit>0)setZoom(1f/fit);});
-        trayCell(modeRow,quickFit,1.2f,4);trayCell(modeRow,quickActual,1,0);
-        quickDisconnect=trayButton(UiText.text(R.string.disconnect),true);
-        quickDisconnect.setOnClickListener(v -> confirmDisconnect());
-        LinearLayout.LayoutParams disconnectParams=new LinearLayout.LayoutParams(-1,dp(36));disconnectParams.topMargin=dp(6);
-        quickTray.addView(quickDisconnect,disconnectParams);
-        quickHandle=new TextView(this);quickHandle.setText("‹");quickHandle.setTextSize(18);quickHandle.setTextColor(MUTED);
-        quickHandle.setGravity(Gravity.CENTER);quickHandle.setTypeface(null,Typeface.BOLD);
-        GradientDrawable handleBackground=new GradientDrawable();handleBackground.setColor(0xcc17232d);
-        handleBackground.setCornerRadii(new float[]{dp(9),dp(9),0,0,0,0,dp(9),dp(9)});
-        quickHandle.setBackground(handleBackground);
-        quickHandle.setContentDescription(UiText.text(R.string.quick_actions_open));
-        quickHandle.setTooltipText(quickHandle.getContentDescription());
-        quickHandle.setOnClickListener(v -> setTrayOpen(!trayOpen));
-        quickDock.addView(quickHandle,new LinearLayout.LayoutParams(dp(20),dp(72)));
-        updateZoomUi();
-    }
-    private void setTrayOpen(boolean open) {
-        if(quickTray==null || trayOpen==open) return;
-        trayOpen=open;
-        quickHandle.setText(open?"›":"‹");
-        quickHandle.setContentDescription(UiText.text(open?R.string.quick_actions_close:R.string.quick_actions_open));
-        quickHandle.setTooltipText(quickHandle.getContentDescription());
-        quickTray.animate().cancel();
-        if(open){
-            quickTray.setVisibility(View.VISIBLE);
-            quickTray.setTranslationX(dp(200));
-            quickTray.animate().translationX(0).setDuration(180).start();
-            updateZoomUi();updateZoomSlider();
-        }else{
-            quickTray.animate().translationX(quickTray.getWidth()>0?quickTray.getWidth():dp(200)).setDuration(150)
-                .withEndAction(() -> {if(!trayOpen)quickTray.setVisibility(View.GONE);}).start();
+    private void quickAction(QuickActionTray.Action action) {
+        if(remoteInput!=null)remoteInput.cancel();
+        switch(action) {
+            case BACK:if(session!=null)session.key(4);break;
+            case HOME:if(session!=null)session.key(3);break;
+            case RECENTS:if(session!=null)session.key(187);break;
+            case LEFT:if(session!=null)session.rotate(false);break;
+            case RIGHT:if(session!=null)session.rotate(true);break;
+            case ZOOM_OUT:setZoom(zoom/1.25f);break;
+            case ZOOM_IN:setZoom(zoom*1.25f);break;
+            case FIT:setZoom(1f);break;
+            case ACTUAL:float fit=fitScale();if(fit>0)setZoom(1f/fit);break;
+            case NOTIFICATIONS:if(session!=null)session.expandNotifications();break;
+            case SETTINGS:if(session!=null)session.expandSettings();break;
+            case TEXT:inputText();break;
+            case PIP:if(!enterPipIfPossible())toast(UiText.text(R.string.tray_pip_unavailable));break;
+            case SCREEN_OFF:if(session!=null)session.setDisplayPower(false);break;
+            case SCREEN_ON:if(session!=null)session.setDisplayPower(true);break;
+            case POWER:if(session!=null)session.pressPowerKey();break;
+            case DISCONNECT:confirmDisconnect();break;
         }
     }
     private void refreshQuickPanelTexts() {
-        if(quickRotateLeft==null) return;
-        quickRotateLeft.setText(UiText.text(R.string.rotate_left));
-        quickRotateRight.setText(UiText.text(R.string.rotate_right));
-        quickZoomOut.setContentDescription(UiText.text(R.string.zoom_out));
-        quickZoomIn.setContentDescription(UiText.text(R.string.zoom_in));
-        quickFit.setText(UiText.text(R.string.fit_to_screen));
-        quickActual.setText(UiText.text(R.string.actual_size));
-        quickDisconnect.setText(UiText.text(R.string.disconnect));
-        quickHandle.setContentDescription(UiText.text(trayOpen?R.string.quick_actions_close:R.string.quick_actions_open));
-        quickHandle.setTooltipText(quickHandle.getContentDescription());
+        if(quickTray!=null)quickTray.refreshTexts();
         if(zoomSlider!=null)zoomSlider.setContentDescription(UiText.text(R.string.zoom_slider));
         updateZoomUi();
     }
@@ -1326,8 +1259,7 @@ public final class MainActivity extends Activity {
         statusRail.setVisibility(landscape?View.VISIBLE:View.GONE);controlRail.setVisibility(landscape?View.VISIBLE:View.GONE);
         int left=landscape?Math.max(dp(52),safeLeft+dp(8)):safeLeft;
         int railRight=landscape?Math.max(dp(56),safeRight+dp(8)):safeRight;
-        // Landscape keeps the quick-action handle in its own strip beside the rail.
-        int right=landscape?railRight+dp(20):safeRight;
+        int right=railRight;
         FrameLayout.LayoutParams body=new FrameLayout.LayoutParams(-1,-1);
         body.setMargins(left,safeTop,right,safeBottom+(landscape?0:dp(48)));
         setFrame(mirrorBody,body);
@@ -1337,9 +1269,8 @@ public final class MainActivity extends Activity {
         // actual camera rectangles instead of wasting that whole side's height.
         setFrame(statusRail,new FrameLayout.LayoutParams(left,-1,Gravity.LEFT));
         FrameLayout.LayoutParams railFrame=new FrameLayout.LayoutParams(railRight,-1,Gravity.RIGHT);
-        if(landscape)railFrame.rightMargin=dp(20);
         setFrame(controlRail,railFrame);
-        if(quickDock!=null)quickDock.setVisibility(keyboardVisible&&landscape?View.GONE:View.VISIBLE);
+        if(quickTray!=null)quickTray.setVisibility(View.VISIBLE);
         boolean side=keyboardVisible && landscape;
         mirrorBody.setOrientation(side?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
         LinearLayout.LayoutParams vp=(LinearLayout.LayoutParams)videoArea.getLayoutParams();
@@ -1584,7 +1515,7 @@ public final class MainActivity extends Activity {
         if (dock != null) dock.setVisibility(View.GONE);
         if (statusRail != null) statusRail.setVisibility(View.GONE);
         if (controlRail != null) controlRail.setVisibility(View.GONE);
-        if (quickDock != null) quickDock.setVisibility(View.GONE);
+        if (quickTray != null) quickTray.setVisibility(View.GONE);
         if (zoomSlider != null) zoomSlider.setVisibility(View.GONE);
         fitVideo();
     }
@@ -1593,7 +1524,6 @@ public final class MainActivity extends Activity {
         inPip = isInPictureInPictureMode;
         if (!mirroring) return;
         if (inPip) {
-            if (quickTray != null) setTrayOpen(false);
             showKeyboard(false);
             applyPipLayout();
         } else {
