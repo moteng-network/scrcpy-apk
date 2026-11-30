@@ -230,4 +230,7 @@
     <string name="tray_screen_hint">Screen off keeps remote control running</string>
     <string name="tray_screen_off_requested">Screen-off requested · control continues</string>
     <string name="tray_pip_unavailable">Picture in picture is unavailable</string>
+    <string name="display_activity_failed">Could not restore remote activity brightness; reconnect and try again</string>
+    <string name="display_confirmation_failed">The remote device did not confirm display-on; try again when the connection responds</string>
+    <string name="tray_resize">Resize tray</string>
 </resources>

@@ -63,6 +63,8 @@ sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools" "ndk;28.
 
 [prepareServer](../app/build.gradle) 调用 [prepare-server.sh](../scripts/prepare-server.sh)，将固定版本的官方 server 下载到 `app/build/generated/server/scrcpy-server.jar` 并校验 SHA-256，构建时加入 APK assets。下载目录不进入 Git。
 
+`prepareDisplayActivity` 使用 [prepare-display-activity.py](../scripts/prepare-display-activity.py) 将 [DisplayActivity.java](../remote/DisplayActivity.java) 用 javac 和 SDK d8 编译为仅含 DEX 的 `display-activity.jar`，同样加入 assets。该辅助程序在远端 ADB shell 身份下调用系统 userActivity，恢复活动亮度；不修改用户的亮度设置，不依赖预编译二进制。
+
 Gradle 依赖、wrapper 和 server 已准备好时，可加 `--offline`。该选项只控制 Gradle 的依赖解析，不能禁止 `prepare-server.sh` 在文件缺失或哈希不匹配时下载。新 worktree 需要自己的已校验 server 文件；共享 Gradle 缓存不等于已准备好 server。保持哈希校验，不通过提交二进制或跳过校验解决网络问题。
 
 ## 修改界面与实现

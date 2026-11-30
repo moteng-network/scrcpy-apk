@@ -1466,7 +1466,10 @@ def verify_tray(layout_only=False):
         for rid in ['tray_back','tray_home','tray_recents','tray_left','tray_right','tray_notifications','tray_settings','tray_text','tray_pip','tray_screen_off','tray_screen_on','tray_power']:
             assert tray_item(rid).get('enabled')=='true',rid
         screenshot('tray-portrait')
-        start_probe();adb(a.target,'logcat','-c')
+        start_probe()
+        focus=shell(a.target,'dumpsys','window')
+        assert any(PROBE in line for line in focus.splitlines() if 'mCurrentFocus=' in line), 'Remote probe is obscured; check target system dialogs before testing touch input'
+        adb(a.target,'logcat','-c')
         l,t,r,b=bounds(find(desc='远控触控区'));x=l+(r-l)//5;y=t+(b-t)//3
         shell(a.client,'input','swipe',x,y,x,y+120,300);assert_log('TOUCH_DOWN');assert_log('TOUCH 1')
         press('tray_home')
@@ -1478,6 +1481,11 @@ def verify_tray(layout_only=False):
         press('tray_screen_off');time.sleep(.5);wakefulness('Awake');assert core_pid()==pid
         press('tray_screen_on');press('tray_screen_on');wakefulness('Awake')
         press('tray_power');wakefulness('Asleep');press('tray_screen_on');wakefulness('Awake');assert core_pid()==pid
+        client_pid=shell(a.client,'pidof',PKG).strip()
+        display_log=adb(a.client,'logcat','-d','--pid='+client_pid,'-s','ScrcpyDisplay:I','*:S')
+        (a.output/'display-log.txt').write_text(display_log)
+        assert display_log.count('activity brightness restored')>=3, 'Wake did not complete the remote activity-brightness helper three times'
+        assert 'timed out' not in display_log and 'refresh failed' not in display_log,display_log
         record('tray screen-off keeps mirroring alive; repeated wake is idempotent; power key sleeps Android and wake restores Awake over the live control channel')
         press('tray_notifications');time.sleep(.5)
         focus=shell(a.target,'dumpsys','window')
@@ -1496,9 +1504,26 @@ def verify_tray(layout_only=False):
         old=inside();x=(old[0]+old[2])//2;y=(old[1]+old[3])//2
         shell(a.client,'input','swipe',x,y,x+dx,y+dy,450)
         new=inside();assert abs(new[0]-old[0]-dx)<=3 and abs(new[1]-old[1]-dy)<=3,(old,new,dx,dy)
+    # Resize at the outer bottom-right border, keeping the panel's top-left fixed.
+    old_head=inside();old_grip=bounds(find(rid='tray_resize'))
+    x,y=old_grip[2]-4,old_grip[3]-4
+    shell(a.client,'input','swipe',x,y,x-32,y-120,450)
+    new_head=inside();new_grip=bounds(find(rid='tray_resize'))
+    assert abs(new_head[0]-old_head[0])<=3 and abs(new_head[1]-old_head[1])<=3,(old_head,new_head)
+    assert abs(new_grip[2]-old_grip[2]+32)<=3 and abs(new_grip[3]-old_grip[3]+120)<=3,(old_grip,new_grip)
+    resized=prefs();assert float(resized['controls.tray.widthDp'])>0 and float(resized['controls.tray.heightDp'])>0
+    press('tray_more');collapsed_head=inside();collapsed_grip=bounds(find(rid='tray_resize'))
+    assert collapsed_grip[3]-collapsed_head[1]<new_grip[3]-new_head[1]-80,(new_grip,collapsed_grip)
+    press('tray_more');expanded_head=inside();expanded_grip=bounds(find(rid='tray_resize'))
+    assert abs((expanded_grip[3]-expanded_head[1])-(new_grip[3]-new_head[1]))<=3
+    assert prefs()['controls.tray.heightDp']==resized['controls.tray.heightDp']
+    screenshot('tray-resized')
+    record('bottom-right border resizes width and height by the final pointer delta without moving the panel top-left')
     click(find(rid='tray_pin'));assert find(rid='tray_toggle') is None
     expected=prefs();assert expected['controls.tray.pinned']=='true' and expected['controls.tray.more']=='true' and expected['controls.tray.open']=='true'
     assert float(expected['controls.tray.anchorX'])>0 and float(expected['controls.tray.anchorY'])>=0
+    saved_head=inside();saved_grip=bounds(find(rid='tray_resize'))
+    saved_size=(saved_grip[2]-saved_head[0],saved_grip[3]-saved_head[1])
     screenshot('tray-dragged-pinned')
     record('tray follows repeated left/right drags exactly and saves normalized position, pin, expansion and more-actions preferences')
     for orientation in [1,3,0]:
@@ -1509,7 +1534,7 @@ def verify_tray(layout_only=False):
     record('pinned tray stays in the video viewport in both landscape directions, short windows and tablet size; actions remain scrollable and reachable')
     # Language changes rebuild labels in place and leave the existing server alone.
     runtime_open();click(find(rid='language_picker'));click(find(desc='English'));click(find(rid='runtime_done'))
-    assert find(text='Quick actions') is not None and core_pid()==pid
+    assert find(desc='Move panel') is not None and core_pid()==pid
     screenshot('tray-english')
     runtime_open();click(find(rid='language_picker'));click(find(desc='简体中文'));click(find(rid='runtime_done'))
     press('tray_pip');time.sleep(1)
@@ -1521,9 +1546,12 @@ def verify_tray(layout_only=False):
     shell(a.client,'am','force-stop',PKG);shell(a.client,'am','start','-n',PKG+'/.MainActivity');time.sleep(.5)
     connect();inside();assert find(rid='tray_toggle') is None
     restored=prefs()
-    for key in ['open','pinned','more','anchorX','anchorY']:
+    for key in ['open','pinned','more','anchorX','anchorY','widthDp','heightDp']:
         assert restored['controls.tray.'+key]==expected['controls.tray.'+key],key
-    record('tray preferences survive a full app process restart and a new real video connection')
+    restored_head=inside();restored_grip=bounds(find(rid='tray_resize'))
+    restored_size=(restored_grip[2]-restored_head[0],restored_grip[3]-restored_head[1])
+    assert all(abs(old-new)<=3 for old,new in zip(saved_size,restored_size)),(saved_size,restored_size)
+    record('tray preferences and actual panel dimensions survive a full app process restart and a new real video connection')
     press('tray_disconnect');tap('确认断开');bottom();tap('仅观看');connect()
     for rid in ['tray_back','tray_home','tray_recents','tray_left','tray_right','tray_notifications','tray_settings','tray_text','tray_screen_off','tray_screen_on','tray_power']:
         assert tray_item(rid).get('enabled')=='false',rid
@@ -1781,7 +1809,7 @@ try:
 except Exception:
     try:
         screenshot('failure')
-        (a.output / 'client-log.txt').write_text(adb(a.client, 'logcat', '-d', '-s', 'ScrcpySession', 'ScrcpyServer'))
+        (a.output / 'client-log.txt').write_text(adb(a.client, 'logcat', '-d', '-s', 'ScrcpySession', 'ScrcpyServer', 'ScrcpyDisplay'))
     except (subprocess.SubprocessError,OSError) as e:
         print('Failure capture unavailable:',e,flush=True)
     raise

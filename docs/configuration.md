@@ -14,6 +14,7 @@
 | `language` | 全局语言：`system` / `zh` / `en`，默认 `system`，不属于某台主机 |
 | `localName` | 全局本机名称，默认系统设备名 / 机型；备注使用 1–120 字节 UTF-8，空白转下划线，不属于连接配置 |
 | `controls.tray.open` / `pinned` / `more` | 全局托盘展开 / 钉住 / 更多操作状态，默认关闭，不属于单台设备配置 |
+| `controls.tray.widthDp` / `heightDp` | 托盘宽高（dp），默认宽 176、高度随内容；自定义高度为显示上限，收起更多操作后仍随内容缩短；拖动右下角后保存，当前视口不足时只限制显示尺寸，不覆盖已保存值 |
 | `controls.tray.anchorX` / `anchorY` | 托盘右上角相对视频区域的归一化位置，拖动结束时保存；还原时限制在当前视口内 |
 | ADB 身份 | 应用私有文件 `adb-private` / `adb-public`，TCP、USB 和无线 TLS 配对共用 |
 

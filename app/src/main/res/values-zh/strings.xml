@@ -230,4 +230,7 @@
     <string name="tray_screen_hint">熄屏仅关闭远端显示，远控继续</string>
     <string name="tray_screen_off_requested">已发送熄屏指令 · 远控继续</string>
     <string name="tray_pip_unavailable">画中画不可用</string>
+    <string name="display_activity_failed">无法恢复远端活动亮度，请重新连接后重试</string>
+    <string name="display_confirmation_failed">远端尚未确认开屏完成，请待连接响应后重试</string>
+    <string name="tray_resize">拖动边角调整托盘大小</string>
 </resources>

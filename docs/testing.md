@@ -45,6 +45,8 @@ adb -s "$SCRCPY_TARGET_SERIAL" tcpip 5555
 adb -s "$SCRCPY_TARGET_SERIAL" forward tcp:15555 tcp:5555
 ```
 
+`tcpip` 会重启被控端 adbd；等它重新连接后再建立 forward，并用 `adb forward --list` 核对。若在重启前抢先建立转发，adbd 退出时会删除它，客户端会收到 Connection refused。
+
 标准 Android Emulator 中，客户端通过 `10.0.2.2` 访问宿主机，再经宿主机 15555 转发到被控 AVD 的 adbd。该地址是模拟器的特殊网关地址；真实手机应填写它实际可访问的目标地址。主机已授权目标 adb 不等于客户端应用已授权，首次仍需在被控端批准应用生成的密钥。
 
 若 AVD 重启后独立 adb server 没有自动发现它，可用 `adb connect '127.0.0.1:<target-adb-port>'` 连接本任务模拟器的本机 ADB 桥接端口，再将 `adb devices` 返回的地址作为 `--target`。桥接端口通常为该 AVD 控制台端口加一，操作前核对分配；无需重启影响其他设备的 adb server。
@@ -75,7 +77,7 @@ python3 scripts/verify-avd.py \
 | 阶段 | 主要覆盖 |
 | --- | --- |
 | `--phase all` | 核心端到端流程 |
-| `--phase tray-layout` | 托盘拖动 / 重启持久化、横竖屏 / 短窗 / 平板、中英文、画中画与仅观看；复用真实连接，便于布局修复后的定向回归 |
+| `--phase tray-layout` | 托盘拖动 / 右下角缩放 / 尺寸重启持久化、横竖屏 / 短窗 / 平板、中英文、画中画与仅观看；复用真实连接，便于布局修复后的定向回归 |
 | `--phase tray` | 真实连接上的托盘图标 / 导航 / 触摸穿透、通知与快捷设置、熄屏 / 唤醒 / 电源键、拖动、钉住 / 位置 / 展开状态持久化、横竖屏与短窗 / 平板、语言、画中画和仅观看 |
 | `--phase lifecycle` | 后台断开、释放触点、取消后重连、远端服务退出 |
 | `--phase ui` | 配置页与边缘手势 |
