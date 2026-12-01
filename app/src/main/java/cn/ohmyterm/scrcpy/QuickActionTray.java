@@ -36,7 +36,8 @@ final class QuickActionTray extends FrameLayout {
     private final TextView title, percent;
     private final ImageButton handle, pin, moreButton;
     private final Map<Action,View> buttons=new EnumMap<>(Action.class);
-    private boolean open,pinned,more,dragging,resizing,resizeFinishing;
+    private boolean open,pinned,more,dragging,resizing,resizeFinishing,leftEdge,draggingHandle,openingFromHandle,legacyEdge;
+    private float handleY;
     private float trayScale,renderScale=1f,resizeScale,resizeX,resizeY,resizeWidth,resizeHeight;
     private float anchorX,anchorY,startX,startY,downX,downY;
     private final int slop;
@@ -47,12 +48,13 @@ final class QuickActionTray extends FrameLayout {
         setId(R.id.quick_tray);setClipChildren(false);
         open=prefs.getBoolean(PREFIX+"open",false);pinned=prefs.getBoolean(PREFIX+"pinned",false);more=prefs.getBoolean(PREFIX+"more",false);
         anchorX=prefs.getFloat(PREFIX+"anchorX",1f);anchorY=prefs.getFloat(PREFIX+"anchorY",-1f);
+        leftEdge=prefs.getBoolean(PREFIX+"left",false);handleY=prefs.getFloat(PREFIX+"handleY",anchorY);legacyEdge=!prefs.contains(PREFIX+"handleY");
         // Convert the previous width preference into the equivalent uniform scale.
         trayScale=Math.max(MIN_SCALE,Math.min(MAX_SCALE,prefs.getFloat(PREFIX+"scale",prefs.getFloat(PREFIX+"widthDp",BASE_WIDTH_DP)/BASE_WIDTH_DP)));
         slop=ViewConfiguration.get(context).getScaledTouchSlop();
         dock=row();dock.setGravity(Gravity.TOP);addView(dock,new LayoutParams(-2,-2));
         panel=column();panel.setPadding(dp(8),dp(6),dp(8),dp(8));panel.setBackground(background(0xff102633,16));
-        LinearLayout.LayoutParams panelParams=new LinearLayout.LayoutParams(-2,-2);panelParams.rightMargin=dp(PANEL_GAP_DP);
+        LinearLayout.LayoutParams panelParams=new LinearLayout.LayoutParams(-2,-2);
         panelFrame=new FrameLayout(context){
             @Override protected void onMeasure(int widthSpec,int heightSpec){
                 // Measure once in logical coordinates, then scale the entire panel, including icons and touch mapping.
@@ -97,8 +99,8 @@ final class QuickActionTray extends FrameLayout {
         panelFrame.addView(resizeGrip,new FrameLayout.LayoutParams(dp(28),dp(28),Gravity.BOTTOM|Gravity.RIGHT));
         handle=iconButton(R.drawable.ic_tray_open);handle.setId(R.id.tray_toggle);handle.setBackground(new android.graphics.drawable.InsetDrawable(surface(ACCENT,8,ACCENT_INK),dp(HANDLE_TOUCH_DP-HANDLE_VISIBLE_DP),0,0,0));
         handle.setPadding(dp(HANDLE_TOUCH_DP-HANDLE_VISIBLE_DP+2),dp(8),dp(2),dp(8));handle.setColorFilter(ACCENT_INK);
-        handle.setOnClickListener(v->setOpen(!open));handle.setOnTouchListener(this::drag);
-        dock.addView(handle,new LinearLayout.LayoutParams(dp(HANDLE_TOUCH_DP),dp(56)));render();
+        handle.setOnClickListener(v->setOpen(!open));handle.setOnTouchListener(this::dragHandle);
+        addView(handle,new LayoutParams(dp(HANDLE_TOUCH_DP),dp(56)));render();
     }
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private LinearLayout row(){LinearLayout v=new LinearLayout(getContext());v.setOrientation(LinearLayout.HORIZONTAL);return v;}
@@ -118,11 +120,12 @@ final class QuickActionTray extends FrameLayout {
         v.setOnClickListener(w->listener.action(action));return v;
     }
     void setZoomLabel(String value){if(!android.text.TextUtils.equals(percent.getText(),value))percent.setText(value);}
-    void setOpen(boolean value){open=value;prefs.edit().putBoolean(PREFIX+"open",open).apply();render();}
+    void setOpen(boolean value){openingFromHandle=value&&!open;open=value;prefs.edit().putBoolean(PREFIX+"open",open).apply();render();}
     private void render(){panelFrame.setVisibility(open||pinned?VISIBLE:GONE);handle.setVisibility(pinned?GONE:VISIBLE);moreActions.setVisibility(more?VISIBLE:GONE);moreButton.setImageResource(more?R.drawable.ic_tray_less:R.drawable.ic_tray_more);
-        LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)panelFrame.getLayoutParams();lp.rightMargin=pinned?0:dp(PANEL_GAP_DP);panelFrame.setLayoutParams(lp);refreshTexts();requestLayout();}
+        refreshTexts();requestLayout();}
     void refreshTexts(){resizeGrip.setContentDescription(UiText.text(R.string.tray_resize));title.setContentDescription(UiText.text(R.string.tray_drag));pin.setContentDescription(UiText.text(pinned?R.string.tray_unpin:R.string.tray_pin));pin.setTooltipText(pin.getContentDescription());pin.setColorFilter(pinned?ACCENT_INK:0xfff3faff);pin.setBackground(new android.graphics.drawable.InsetDrawable(pinned?surface(ACCENT,6,ACCENT_INK):background(0xff2b4658,6),dp(5),dp(3),dp(5),dp(3)));
-        handle.setImageResource(open?R.drawable.ic_tray_close:R.drawable.ic_tray_open);handle.setContentDescription(UiText.text(open?R.string.quick_actions_close:R.string.quick_actions_open));handle.setTooltipText(handle.getContentDescription());
+        handle.setImageResource(open?(leftEdge?R.drawable.ic_tray_open:R.drawable.ic_tray_close):(leftEdge?R.drawable.ic_tray_close:R.drawable.ic_tray_open));
+        int outside=dp(HANDLE_TOUCH_DP-HANDLE_VISIBLE_DP);handle.setBackground(new android.graphics.drawable.InsetDrawable(surface(ACCENT,8,ACCENT_INK),leftEdge?0:outside,0,leftEdge?outside:0,0));handle.setPadding(leftEdge?dp(2):outside+dp(2),dp(8),leftEdge?outside+dp(2):dp(2),dp(8));handle.setContentDescription(UiText.text(open?R.string.quick_actions_close:R.string.quick_actions_open));handle.setTooltipText(handle.getContentDescription());
         moreButton.setContentDescription(UiText.text(more?R.string.tray_less:R.string.tray_more));moreButton.setTooltipText(moreButton.getContentDescription());
         for(Map.Entry<Action,View> entry:buttons.entrySet()){String label=UiText.text(label(entry.getKey()));View v=entry.getValue();if(v instanceof Button)((Button)v).setText(label);v.setContentDescription(label);v.setTooltipText(label);}
     }
@@ -137,7 +140,15 @@ final class QuickActionTray extends FrameLayout {
     }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
         super.onLayout(changed,l,t,r,b);
-        position(resizing?resizeX:dragging?dock.getTranslationX():anchorX*getWidth()-dock.getWidth(),resizing?resizeY:dragging?dock.getTranslationY():anchorY<0?(getHeight()-dock.getHeight())/2f:anchorY*getHeight());
+        if(legacyEdge&&getWidth()>0){
+            if(open&&!pinned&&anchorX>=0)anchorX=Math.max(0,anchorX-dp(HANDLE_TOUCH_DP+PANEL_GAP_DP)/(float)getWidth());
+            prefs.edit().putFloat(PREFIX+"handleY",handleY).putBoolean(PREFIX+"left",leftEdge).putFloat(PREFIX+"anchorX",anchorX).apply();legacyEdge=false;
+        }
+        positionHandle(draggingHandle?handle.getTranslationY():handleY<0?(getHeight()-handle.getHeight())/2f:handleY*getHeight());
+        if(openingFromHandle || anchorY<0){
+            position(leftEdge?dp(HANDLE_TOUCH_DP+PANEL_GAP_DP):getWidth()-dp(HANDLE_TOUCH_DP+PANEL_GAP_DP)-dock.getWidth(),handle.getTranslationY());
+            if(openingFromHandle){savePosition();openingFromHandle=false;}
+        }else position(resizing?resizeX:dragging?dock.getTranslationX():anchorX*getWidth()-dock.getWidth(),resizing?resizeY:dragging?dock.getTranslationY():anchorY*getHeight());
         if(resizeFinishing){savePosition();resizing=false;resizeFinishing=false;}
     }
     private boolean resize(View view,MotionEvent event){
@@ -155,13 +166,36 @@ final class QuickActionTray extends FrameLayout {
         }
     }
     private void updateSize(MotionEvent event){
-        float reserve=pinned?0:dp(HANDLE_TOUCH_DP+PANEL_GAP_DP);
+        float reserve=pinned||leftEdge?0:dp(HANDLE_TOUCH_DP+PANEL_GAP_DP);
         float maxWidth=Math.max(0,getWidth()-resizeX-reserve),maxHeight=Math.max(0,getHeight()-resizeY);
         float dx=event.getRawX()-downX,dy=event.getRawY()-downY;
         float ratio=1+(dx*resizeWidth+dy*resizeHeight)/(resizeWidth*resizeWidth+resizeHeight*resizeHeight);
         float maxScale=Math.min(MAX_SCALE,Math.min(maxWidth/resizeWidth,maxHeight/resizeHeight)*resizeScale);
         trayScale=Math.min(maxScale,Math.max(MIN_SCALE,resizeScale*ratio));panelFrame.requestLayout();
     }
+    void outsideDown(float rawX,float rawY){
+        if(!open||pinned)return;
+        if(!contains(dock,rawX,rawY)&&!contains(handle,rawX,rawY))setOpen(false);
+    }
+    private boolean contains(View view,float x,float y){int[] location=new int[2];view.getLocationOnScreen(location);return view.getVisibility()==VISIBLE&&x>=location[0]&&x<location[0]+view.getWidth()&&y>=location[1]&&y<location[1]+view.getHeight();}
+    private void positionHandle(float y){handle.setTranslationX(leftEdge?0:Math.max(0,getWidth()-handle.getWidth()));handle.setTranslationY(Math.max(0,Math.min(Math.max(0,getHeight()-handle.getHeight()),y)));}
+    private void moveHandle(MotionEvent event){
+        int[] location=new int[2];getLocationOnScreen(location);float x=event.getRawX()-location[0];boolean side=leftEdge;
+        if(x<getWidth()*.35f)side=true;else if(x>getWidth()*.65f)side=false;
+        if(side!=leftEdge){leftEdge=side;refreshTexts();}
+        positionHandle(startY+event.getRawY()-downY);
+    }
+    private void saveHandle(){handleY=getHeight()>0?handle.getTranslationY()/getHeight():-1;prefs.edit().putBoolean(PREFIX+"left",leftEdge).putFloat(PREFIX+"handleY",handleY).apply();}
+    private boolean dragHandle(View view,MotionEvent event){switch(event.getActionMasked()){
+        case MotionEvent.ACTION_DOWN:downX=event.getRawX();downY=event.getRawY();startY=handle.getTranslationY();draggingHandle=false;return true;
+        case MotionEvent.ACTION_MOVE:
+            if(!draggingHandle&&Math.hypot(event.getRawX()-downX,event.getRawY()-downY)>slop){draggingHandle=true;setOpen(false);}
+            if(draggingHandle){getParent().requestDisallowInterceptTouchEvent(true);moveHandle(event);}return true;
+        case MotionEvent.ACTION_UP:
+            if(draggingHandle||Math.hypot(event.getRawX()-downX,event.getRawY()-downY)>slop){moveHandle(event);saveHandle();}else view.performClick();draggingHandle=false;return true;
+        case MotionEvent.ACTION_CANCEL:if(draggingHandle)saveHandle();draggingHandle=false;return true;
+        default:return true;
+    }}
     private void position(float x,float y){dock.setTranslationX(Math.max(0,Math.min(Math.max(0,getWidth()-dock.getWidth()),x)));dock.setTranslationY(Math.max(0,Math.min(Math.max(0,getHeight()-dock.getHeight()),y)));}
     private boolean drag(View view,MotionEvent e){switch(e.getActionMasked()){
         case MotionEvent.ACTION_DOWN:downX=e.getRawX();downY=e.getRawY();startX=dock.getTranslationX();startY=dock.getTranslationY();dragging=false;return true;

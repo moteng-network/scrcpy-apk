@@ -68,4 +68,14 @@
     <item name="tray_screen_on" type="id"/>
     <item name="tray_power" type="id"/>
     <item name="tray_disconnect" type="id"/>
+    <item name="new_profile" type="id"/>
+    <item name="save_profile" type="id"/>
+    <item name="proxy_toggle" type="id"/>
+    <item name="proxy_panel" type="id"/>
+    <item name="proxy_enabled" type="id"/>
+    <item name="proxy_type" type="id"/>
+    <item name="proxy_host" type="id"/>
+    <item name="proxy_port" type="id"/>
+    <item name="proxy_username" type="id"/>
+    <item name="proxy_password" type="id"/>
 </resources>

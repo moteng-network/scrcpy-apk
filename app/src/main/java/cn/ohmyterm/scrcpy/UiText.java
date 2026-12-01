@@ -24,5 +24,10 @@ final class UiText {
     }
     static String text(int id){return resources.getString(id);}
     static String format(int id,Object...args){return resources.getString(id,args);}
-    static String error(Throwable error){return "TEXT_TOO_LARGE".equals(error.getMessage())?text(R.string.text_is_limited_to_64_kb_per_message):error.getMessage();}
+    static String error(Throwable error){String message=error.getMessage();if(message!=null)switch(message){
+        case "Proxy authentication rejected":return text(R.string.proxy_auth_failed);
+        case "Proxy target connection rejected":return text(R.string.proxy_connect_failed);
+        case "Proxy TLS handshake failed":return text(R.string.proxy_tls_failed);
+        case "Invalid proxy response":case "Proxy response header too large":case "Proxy closed during handshake":return text(R.string.proxy_response_invalid);
+    }return "TEXT_TOO_LARGE".equals(error.getMessage())?text(R.string.text_is_limited_to_64_kb_per_message):error.getMessage();}
 }

@@ -91,8 +91,7 @@ final class ScrcpySession {
                 UsbAdbStreams usb=UsbAdb.open(context,usbDevice);installTransport(usb);
                 connection=AdbConnection.create(usb.input,usb.output,usb,crypto);
             }else{
-                Socket s = new Socket();installTransport(s);
-                s.connect(new InetSocketAddress(profile.host, profile.port), 10000);
+                Socket s = ProxyTunnel.open(profile,this::installTransport);
                 connection=AdbConnection.create(s,crypto);
             }
             adb = connection;
@@ -209,7 +208,7 @@ final class ScrcpySession {
                 decoder.feed(packet, config ? 0 : ptsFlags & ((1L << 61) - 1), config);
             }
         } catch (Exception e) {
-            if (!closed.get() && !gracefulClosing.get()) { Log.e("ScrcpySession", "Session failed: " + serverLog, e); fail(e.getMessage() == null ? e.toString() : e.getMessage()); }
+            if (!closed.get() && !gracefulClosing.get()) { Log.e("ScrcpySession", "Session failed: " + serverLog, e); fail(e.getMessage() == null ? e.toString() : UiText.error(e)); }
         } finally {
             if(!gracefulClosing.get())close();
             Decoder d = decoder;

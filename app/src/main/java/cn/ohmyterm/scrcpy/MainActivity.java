@@ -64,7 +64,13 @@ public final class MainActivity extends Activity {
     private static final int BG = 0xff0d141b, CARD = 0xff17232d, TEXT = 0xffedf5f7;
     private static final int MUTED = 0xff96aab9, ACCENT = 0xff80e2c3;
     private SharedPreferences prefs;
-    private EditText host, port, size, bitrate, fps;
+    private EditText host, port, size, bitrate, fps,proxyHost,proxyPort,proxyUsername,proxyPassword;
+    private Switch proxyEnabled;
+    private Button proxyType;
+    private ImageButton proxyToggle;
+    private LinearLayout proxyPanel;
+    private boolean proxyExpanded;
+    private String proxyScheme="socks5";
     private Spinner codec;
     private Switch viewOnly, stayAwake, showNavigation, forwardAudio, forwardMic, syncRotation;
     private Profile permissionProfile;
@@ -178,13 +184,29 @@ public final class MainActivity extends Activity {
         LinearLayout c = column(); c.setBackground(background(CARD, 18)); c.setPadding(dp(14), dp(14), dp(14), dp(14));
         add(parent, c, -2); return c;
     }
-    private EditText field(LinearLayout parent, String title, String value, boolean numeric) {
+    private EditText field(LinearLayout parent,String title,String value,boolean numeric){return field(parent,title,value,numeric,false);}
+    private EditText field(LinearLayout parent, String title, String value, boolean numeric,boolean localIPs) {
         add(parent, label(title, 11, MUTED), -2); gap(parent, 4);
-        EditText e = new EditText(this); e.setText(value); e.setTextColor(TEXT); e.setTextSize(16);
+        EditText e = localIPs?new android.widget.AutoCompleteTextView(this){
+            @Override public boolean enoughToFilter(){return true;}
+            @Override protected void performFiltering(CharSequence text,int keyCode){if(isPopupShowing())dismissDropDown();}
+        }:new EditText(this); e.setText(value); e.setTextColor(TEXT); e.setTextSize(16);
         e.setSingleLine(true); e.setSelectAllOnFocus(true); e.setPadding(dp(12), 0, dp(12), 0);
         e.setBackground(background(0xff0e1921, 10));
         e.setInputType(numeric ? InputType.TYPE_CLASS_NUMBER : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        e.setContentDescription(title); add(parent, e, 44); return e;
+        e.setContentDescription(title); add(parent, e, 44);
+        if(localIPs){android.widget.AutoCompleteTextView menu=(android.widget.AutoCompleteTextView)e;
+            Runnable show=()->{if(!menu.isFocused()||!menu.isAttachedToWindow())return;java.util.List<String> addresses=LocalAddresses.list();android.util.Log.d("ScrcpyLocalIPs","available="+addresses.size());
+                android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_dropdown_item_1line,addresses){
+                    @Override public View getView(int position,View convert,ViewGroup group){TextView row=(TextView)super.getView(position,convert,group);row.setTextColor(TEXT);row.setTextSize(12);row.setMaxLines(2);row.setPadding(dp(12),dp(10),dp(12),dp(10));row.setBackgroundColor(CARD);return row;}
+                };
+                menu.setAdapter(adapter);menu.setDropDownWidth(Math.min(dp(360),getResources().getDisplayMetrics().widthPixels-dp(32)));menu.showDropDown();
+                menu.setOnItemClickListener((group,view,index,id)->{String label=addresses.get(index);menu.setText(label.substring(label.indexOf(" · ")+3),false);menu.setSelection(menu.getText().length());});
+            };
+            // A first tap can grant focus without dispatching onClick; post after native focus/IME handling.
+            menu.setOnClickListener(v->{menu.removeCallbacks(show);menu.post(show);});
+            menu.setOnTouchListener((v,event)->{if(event.getActionMasked()==android.view.MotionEvent.ACTION_UP && event.getEventTime()-event.getDownTime()<android.view.ViewConfiguration.getLongPressTimeout()){menu.removeCallbacks(show);menu.post(show);}return false;});
+        }return e;
     }
     private void equal(LinearLayout r, View v, boolean last) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
@@ -246,9 +268,13 @@ public final class MainActivity extends Activity {
         configLabel=label(profile.name.isEmpty() ? UiText.text(R.string.connection_profile) : UiText.text(R.string.profile) + profile.name, 12, MUTED);
         add(device, configLabel, -2); gap(device, 8);
         LinearLayout configs = row();
-        Button load = button(UiText.text(R.string.switch_profile), false), save = button(UiText.text(R.string.save_profile), false);
-        equal(configs, load, false); equal(configs, save, true);
-        load.setHeight(dp(40)); save.setHeight(dp(40)); add(device, configs, -2); gap(device, 10);
+        Button load = button(UiText.text(R.string.switch_profile), false), fresh=button(UiText.text(R.string.new_profile),false),save = button(UiText.text(R.string.save), false);
+        fresh.setId(R.id.new_profile);save.setId(R.id.save_profile);
+        for(Button b:new Button[]{load,fresh,save}){b.setTextSize(12);b.setPadding(dp(8),0,dp(8),0);}
+        configIcon(fresh,R.drawable.ic_tray_plus);configIcon(save,R.drawable.ic_save);
+        equal(configs, load, false);equal(configs,fresh,false); equal(configs, save, true);
+        fresh.setOnClickListener(v->{persist(new Profile());proxyExpanded=false;showForm();});
+        load.setHeight(dp(40));fresh.setHeight(dp(40)); save.setHeight(dp(40)); add(device, configs, -2); gap(device, 10);
         save.setOnClickListener(v -> saveProfile()); load.setOnClickListener(v -> loadProfiles());
         connectionType=profile.transport;
         LinearLayout transportRow=row();transportRow.addView(label(UiText.text(R.string.connection_method),12,MUTED),new LinearLayout.LayoutParams(0,-2,1));
@@ -261,8 +287,16 @@ public final class MainActivity extends Activity {
         networkAddress=address;
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, -2, 1); hp.setMarginEnd(dp(10));
         address.addView(hostGroup, hp); address.addView(portGroup, new LinearLayout.LayoutParams(dp(80), -2));
-        host = field(hostGroup, UiText.text(R.string.device_ip_hostname), profile.host, false); host.setHint(UiText.text(R.string.enter_device_address)); host.setHintTextColor(MUTED);
-        port = field(portGroup, UiText.text(R.string.adb_port), "" + profile.port, true); add(device, address, -2);
+        host = field(hostGroup, UiText.text(R.string.device_ip_hostname), profile.host, false,true); host.setHint(UiText.text(R.string.enter_device_address)); host.setHintTextColor(MUTED);
+        port = field(portGroup, UiText.text(R.string.adb_port), "" + profile.port, true);
+        proxyToggle=iconButton(R.drawable.ic_proxy,UiText.text(R.string.proxy));proxyToggle.setId(R.id.proxy_toggle);
+        LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(dp(40),dp(44));pp.leftMargin=dp(6);pp.gravity=Gravity.BOTTOM;address.addView(proxyToggle,pp);add(device, address, -2);
+        if(getResources().getConfiguration().screenWidthDp<360){
+            address.removeView(portGroup);address.removeView(proxyToggle);address.setOrientation(LinearLayout.VERTICAL);hostGroup.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+            LinearLayout end=row();LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-1,-2);ep.topMargin=dp(8);address.addView(end,ep);end.addView(portGroup,new LinearLayout.LayoutParams(0,-2,1));end.addView(proxyToggle,pp);
+        }
+        proxyExpanded=profile.proxy.enabled;buildProxyFields(device,profile.proxy);
+        proxyToggle.setOnClickListener(v->{proxyExpanded=!proxyExpanded;updateProxyUi();});
         gap(device, 8);networkHint=label(UiText.text(R.string.allow_usb_debugging_on_the_remote_device_when_connecting_for_the),11,MUTED);add(device,networkHint,-2);
         pairButton=button(UiText.text(R.string.wireless_pairing),false);pairButton.setId(R.id.pair_open);add(device,pairButton,40);gap(device,8);
         pairButton.setOnClickListener(v -> {
@@ -342,11 +376,31 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void configIcon(Button button,int icon){android.graphics.drawable.Drawable image=getDrawable(icon);image.setBounds(0,0,dp(16),dp(16));button.setCompoundDrawablesRelative(image,null,null,null);button.setCompoundDrawablePadding(dp(4));}
+    private void buildProxyFields(LinearLayout parent,ProxyConfig value){
+        proxyPanel=column();proxyPanel.setId(R.id.proxy_panel);proxyPanel.setPadding(0,dp(10),0,0);add(parent,proxyPanel,-2);
+        proxyEnabled=new Switch(this);proxyEnabled.setText(UiText.text(R.string.proxy_enabled));proxyEnabled.setTextColor(TEXT);proxyEnabled.setTextSize(13);proxyEnabled.setId(R.id.proxy_enabled);add(proxyPanel,proxyEnabled,40);
+        proxyType=button("",false);proxyType.setId(R.id.proxy_type);add(proxyPanel,proxyType,40);
+        LinearLayout route=row(),routeHost=column(),routePort=column();LinearLayout.LayoutParams rh=new LinearLayout.LayoutParams(0,-2,1);rh.rightMargin=dp(10);route.addView(routeHost,rh);route.addView(routePort,new LinearLayout.LayoutParams(dp(80),-2));add(proxyPanel,route,-2);
+        proxyHost=field(routeHost,UiText.text(R.string.proxy_host),"",false);proxyHost.setId(R.id.proxy_host);
+        proxyPort=field(routePort,UiText.text(R.string.proxy_port),"",true);proxyPort.setId(R.id.proxy_port);
+        LinearLayout credentials=row(),userGroup=column(),passwordGroup=column();equal(credentials,userGroup,false);equal(credentials,passwordGroup,true);add(proxyPanel,credentials,-2);
+        proxyUsername=field(userGroup,UiText.text(R.string.proxy_username),"",false);proxyUsername.setId(R.id.proxy_username);
+        proxyPassword=field(passwordGroup,UiText.text(R.string.proxy_password),"",false);proxyPassword.setId(R.id.proxy_password);proxyPassword.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        applyProxyFields(value);proxyEnabled.setOnCheckedChangeListener((button,checked)->updateProxyUi());
+        proxyType.setOnClickListener(v->{String[] types={"http","https","socks5"};choiceMenu(proxyType,new String[]{"HTTP CONNECT","HTTPS CONNECT","SOCKS5"},java.util.Arrays.asList(types).indexOf(proxyScheme),index->{
+            String oldDefault=proxyScheme.equals("https")?"443":proxyScheme.equals("http")?"8080":"1080";proxyScheme=types[index];
+            if(proxyPort.getText().toString().equals(oldDefault))proxyPort.setText(proxyScheme.equals("https")?"443":proxyScheme.equals("http")?"8080":"1080");updateProxyUi();
+        });});updateProxyUi();
+    }
+    private void applyProxyFields(ProxyConfig p){proxyScheme=p.type;proxyEnabled.setChecked(p.enabled);proxyHost.setText(p.host);proxyPort.setText(String.valueOf(p.port));proxyUsername.setText(p.username);proxyPassword.setText(p.password);updateProxyUi();}
+    private ProxyConfig readProxy(){ProxyConfig p=new ProxyConfig();p.enabled=proxyEnabled.isChecked();p.type=proxyScheme;p.host=proxyHost.getText().toString().trim();p.username=proxyUsername.getText().toString();p.password=proxyPassword.getText().toString();try{p.port=Integer.parseInt(proxyPort.getText().toString());}catch(NumberFormatException ignored){p.port=0;}return p;}
+    private void updateProxyUi(){if(proxyPanel==null)return;proxyPanel.setVisibility(proxyExpanded?View.VISIBLE:View.GONE);proxyType.setText(proxyScheme.toUpperCase(java.util.Locale.ROOT)+"  ▾");proxyToggle.setColorFilter(proxyEnabled.isChecked()?ACCENT:MUTED);}
     private String[] qualityNames(){return new String[]{UiText.text(R.string.economy),UiText.text(R.string.balanced),UiText.text(R.string.high_quality),UiText.text(R.string.custom)};}
     private void updateTransportUi(){
         boolean usb=connectionType.equals("usb");
         transportPicker.setText(UiText.text(usb?R.string.usb_adb:R.string.network_adb)+"  ▾");
-        pairButton.setVisibility(usb?View.GONE:View.VISIBLE);networkAddress.setVisibility(usb?View.GONE:View.VISIBLE);networkHint.setVisibility(usb?View.GONE:View.VISIBLE);usbAddress.setVisibility(usb?View.VISIBLE:View.GONE);
+        pairButton.setVisibility(usb?View.GONE:View.VISIBLE);networkAddress.setVisibility(usb?View.GONE:View.VISIBLE);networkHint.setVisibility(usb?View.GONE:View.VISIBLE);proxyPanel.setVisibility(!usb&&proxyExpanded?View.VISIBLE:View.GONE);usbAddress.setVisibility(usb?View.VISIBLE:View.GONE);
         java.util.List<UsbDevice> devices=UsbAdb.devices(usbManager);
         if(selectedUsb!=null && devices.stream().noneMatch(d -> d.getDeviceName().equals(selectedUsb.getDeviceName())))selectedUsb=null;
         if(selectedUsb==null){
@@ -513,12 +567,13 @@ public final class MainActivity extends Activity {
     private void refreshFormLanguage(){
         boolean reopen=appSettingsDialog!=null && appSettingsDialog.isShowing();
         Dialog previous=appSettingsDialog;appSettingsDialog=null;if(previous!=null)previous.dismiss();
-        String method=connectionType;UsbDevice selection=selectedUsb;
+        String method=connectionType;UsbDevice selection=selectedUsb;ProxyConfig proxy=readProxy();String proxyRawPort=proxyPort.getText().toString();boolean expanded=proxyExpanded;
         String[] values={host.getText().toString(),port.getText().toString(),size.getText().toString(),bitrate.getText().toString(),fps.getText().toString()};
         boolean[] flags={showNavigation.isChecked(),viewOnly.isChecked(),forwardAudio.isChecked(),forwardMic.isChecked(),syncRotation.isChecked(),stayAwake.isChecked()};
         int encoding=codec.getSelectedItemPosition(),scrollY=formScroll.getScrollY();
         showForm();EditText[] fields={host,port,size,bitrate,fps};for(int i=0;i<fields.length;i++)fields[i].setText(values[i]);
         showNavigation.setChecked(flags[0]);viewOnly.setChecked(flags[1]);forwardAudio.setChecked(flags[2]);forwardMic.setChecked(flags[3]);syncRotation.setChecked(flags[4]);stayAwake.setChecked(flags[5]);codec.setSelection(encoding);
+        applyProxyFields(proxy);proxyPort.setText(proxyRawPort);proxyExpanded=expanded;updateProxyUi();
         connectionType=method;selectedUsb=selection;updateTransportUi();
         formScroll.post(() -> formScroll.scrollTo(0,scrollY));updateQuality();if(reopen)showAppSettings();
     }
@@ -635,7 +690,7 @@ public final class MainActivity extends Activity {
 
     private Profile readForm() {
         Profile p = new Profile(); p.name = profile.name; p.host = host.getText().toString().trim();
-        p.transport=connectionType;
+        p.transport=connectionType;p.proxy=readProxy();
         if(p.isUsb() && selectedUsb!=null){
             p.usbDeviceName=selectedUsb.getDeviceName();p.usbLabel=UsbAdb.label(selectedUsb);p.usbVendor=selectedUsb.getVendorId();p.usbProduct=selectedUsb.getProductId();p.usbSerial=UsbAdb.serial(usbManager,selectedUsb);
         }
@@ -933,6 +988,7 @@ public final class MainActivity extends Activity {
             @Override public void close() { showKeyboard(false); }
         });
         remoteKeyboard.setVisibility(View.GONE);mirrorBody.addView(remoteKeyboard);
+        remoteKeyboard.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateTrayViewport());
         dock = new FrameLayout(this); dock.setPadding(dp(8),0,dp(8),0);
         root.addView(dock,new FrameLayout.LayoutParams(-1,dp(48),Gravity.BOTTOM));
         statusRail=new SafeRail(this,false,true);controlRail=new SafeRail(this,true,false);
@@ -1203,7 +1259,12 @@ public final class MainActivity extends Activity {
     }
     private void buildQuickPanel(Profile p) {
         quickTray=new QuickActionTray(this,prefs,p.viewOnly,this::quickAction);
-        videoArea.addView(quickTray,new FrameLayout.LayoutParams(-1,-1));updateZoomUi();
+        mirrorRoot.addView(quickTray,new FrameLayout.LayoutParams(-1,-1));updateTrayViewport();updateZoomUi();
+    }
+    private void updateTrayViewport(){if(quickTray==null)return;FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-1);lp.setMargins(safeLeft,safeTop,safeRight,safeBottom+(isLandscape()?0:dp(56)+(keyboardVisible&&remoteKeyboard!=null?remoteKeyboard.getHeight():0)));setFrame(quickTray,lp);}
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
+        if(mirroring && quickTray!=null && event.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)quickTray.outsideDown(event.getRawX(),event.getRawY());
+        return super.dispatchTouchEvent(event);
     }
     private void quickAction(QuickActionTray.Action action) {
         if(remoteInput!=null)remoteInput.cancel();
@@ -1295,7 +1356,7 @@ public final class MainActivity extends Activity {
         setFrame(statusRail,new FrameLayout.LayoutParams(left,-1,Gravity.LEFT));
         FrameLayout.LayoutParams railFrame=new FrameLayout.LayoutParams(railRight,-1,Gravity.RIGHT);
         setFrame(controlRail,railFrame);
-        if(quickTray!=null)quickTray.setVisibility(View.VISIBLE);
+        if(quickTray!=null){quickTray.setVisibility(View.VISIBLE);updateTrayViewport();}
         boolean side=keyboardVisible && landscape;
         mirrorBody.setOrientation(side?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
         LinearLayout.LayoutParams vp=(LinearLayout.LayoutParams)videoArea.getLayoutParams();

@@ -12,6 +12,7 @@ import queue
 import socket
 import struct
 import math
+import ipaddress
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -20,10 +21,12 @@ P.add_argument('--client', required=True, help='AVD adb serial')
 P.add_argument('--target', required=True, help='target adb serial, already authorized on this host')
 P.add_argument('--host', required=True, help='target address reachable from AVD')
 P.add_argument('--port', type=int, default=5555)
-P.add_argument('--phase', choices=['tray-layout', 'tray', 'all', 'lifecycle', 'ui', 'controls', 'keyboard', 'keyboard-layout', 'manual-rotation', 'manual-rotation-controls', 'usb-ui', 'app-settings', 'configs', 'insets', 'appearance', 'dialogs', 'text-dialogs', 'landscape', 'rotation', 'audio', 'runtime', 'language', 'language-live', 'audio-runtime'], default='all',
+P.add_argument('--phase', choices=['connection-settings', 'proxy-network', 'tray-edge', 'tray-layout', 'tray', 'all', 'lifecycle', 'ui', 'controls', 'keyboard', 'keyboard-layout', 'manual-rotation', 'manual-rotation-controls', 'usb-ui', 'app-settings', 'configs', 'insets', 'appearance', 'dialogs', 'text-dialogs', 'landscape', 'rotation', 'audio', 'runtime', 'language', 'language-live', 'audio-runtime'], default='all',
                help='Run core, lifecycle, UI, controls, keyboard, configs, insets, appearance, or dialogs checks')
 P.add_argument('--apk', type=Path, help='Client APK to install; defaults to the debug build output')
 P.add_argument('--output', required=True, type=Path, help='artifacts directory outside the repository')
+P.add_argument('--http-proxy-port',type=int,default=0,help='Owned local HTTP proxy for proxy-network phase')
+P.add_argument('--socks-proxy-port',type=int,default=0,help='Owned local SOCKS5 proxy for proxy-network phase')
 a = P.parse_args()
 a.output.mkdir(parents=True, exist_ok=True)
 ROOT = Path(__file__).resolve().parent.parent
@@ -95,6 +98,8 @@ def begin_disconnect():
 
 
 def tap(text):
+    if text == '保存配置':
+        top();click(find(rid='save_profile'));return
     if text == '断开':
         begin_disconnect()
         tap('确认断开')
@@ -1428,13 +1433,109 @@ def verify_dialogs(text_only=False):
     record('landscape text editor keeps footer above IME; cancel retains live session; backgrounding dismisses editor and cleanup preserves saved configs')
 
 
+def verify_connection_settings():
+    def stored():
+        values=ET.fromstring(shell(a.client,'run-as',PKG,'cat','shared_prefs/connections.xml'))
+        return {n.get('name'):n.get('value',n.text) for n in values}
+    top();before=stored().get('profiles','[]');click(find(rid='new_profile'))
+    assert find(desc='设备 IP / 主机名').get('text') in ['', '输入设备地址']
+    assert json.loads(stored()['last'])['host']==''
+    assert stored().get('profiles','[]')==before
+    assert find(rid='save_profile').get('text')=='保存'
+    click(find(desc='设备 IP / 主机名'));root=dump()
+    address=next((n for n in root.iter('node') if n.get('text','').endswith(' · 127.0.0.1')),None)
+    if address is not None:
+        click(address)
+    else:
+        # Legacy uiautomator dumps only the active activity, omitting the
+        # non-modal AutoComplete popup. Select its first row below the field.
+        screenshot('local-address-dropdown')
+        l,t,r,b=map(int,re.findall(r'\d+',find(desc='设备 IP / 主机名',root=root).get('bounds')))
+        print('Selecting first local address at',((l+r)//2,b+(b-t)//2),flush=True)
+        shell(a.client,'input','tap',(l+r)//2,b+(b-t)//2)
+        time.sleep(.5)
+    shell(a.client,'input','keyevent','KEYCODE_BACK')
+    selected=find(desc='设备 IP / 主机名').get('text')
+    ipaddress.ip_address(selected.split('%')[0])
+    record('New clears draft without deleting saved profiles; Save has its new label; IP dropdown selects a local interface address')
+    edit('设备 IP / 主机名','proxy-target.invalid');click(find(rid='proxy_toggle'))
+    click(find(rid='proxy_enabled'))
+    for desc,value in [('代理地址','10.0.2.2'),('代理端口','1080'),('用户名（可选）','test-user'),('密码（可选）','test-pass')]:edit(desc,value)
+    top();click(find(rid='save_profile'));edit('配置名称',test_name+'-proxy');tap('保存')
+    last=json.loads(stored()['last']);expected={'enabled':True,'type':'socks5','host':'10.0.2.2','port':1080,'username':'test-user','password':'test-pass'}
+    assert last['proxy']==expected
+    click(find(rid='new_profile'));assert not json.loads(stored()['last'])['proxy']['enabled']
+    top();tap('切换配置  ▾');root=dump();click(next(n for n in root.iter('node') if n.get('content-desc','').startswith(test_name+'-proxy\n')));tap('使用配置')
+    assert find(rid='proxy_enabled').get('checked')=='true'
+    assert find(rid='proxy_host').get('text')=='10.0.2.2' and find(rid='proxy_port').get('text')=='1080'
+    click(find(rid='save_profile'));tap('保存');assert json.loads(stored()['last'])['proxy']==expected
+    screenshot('connection-proxy-restored')
+    record('Proxy type, endpoint and optional credentials save and reload with the selected session')
+    click(find(rid='new_profile'))
+
+
+def verify_proxy_network():
+    assert a.http_proxy_port>0 and a.socks_proxy_port>0,'Provide both owned proxy ports'
+    bottom()
+    if find(text='播放远端声音').get('checked')=='true':tap('播放远端声音')
+    for kind,port in [('HTTP CONNECT',a.http_proxy_port),('SOCKS5',a.socks_proxy_port)]:
+        top()
+        if find(rid='proxy_panel') is None:click(find(rid='proxy_toggle'))
+        if find(rid='proxy_enabled').get('checked')!='true':click(find(rid='proxy_enabled'))
+        click(find(rid='proxy_type'));tap(kind)
+        for desc,value in [('代理地址','10.0.2.2'),('代理端口',str(port)),('用户名（可选）','test-user'),('密码（可选）','test-pass')]:edit(desc,value)
+        edit('设备 IP / 主机名','proxy-target.invalid');edit('ADB 端口','5555')
+        connect();screenshot('proxy-video-'+kind.split()[0]);tap('断开')
+        record(kind+' authenticated tunnel renders real Android video using a hostname only the owned proxy resolves')
+    top();edit('密码（可选）','wrong-pass');connect_button=find(text='连接设备   →')
+    bottom();tap('连接设备   →');time.sleep(1);root=dump()
+    assert any('代理认证失败' in n.get('text','') for n in root.iter('node')),'Missing proxy authentication error'
+    record('Proxy authentication failure is shown and does not fall back to a direct target connection')
+    top();click(find(rid='proxy_type'));tap('HTTPS CONNECT');edit('代理端口',str(a.http_proxy_port));edit('密码（可选）','test-pass')
+    bottom();tap('连接设备   →');time.sleep(1);root=dump()
+    assert any('无法建立安全代理连接' in n.get('text','') for n in root.iter('node')),'HTTPS accepted a plaintext proxy'
+    record('HTTPS performs TLS before CONNECT and rejects a plaintext proxy endpoint')
+    top();click(find(rid='new_profile'))
+
+
+def verify_tray_edge():
+    def bounds(n):assert n is not None;return tuple(map(int,re.findall(r'-?\d+',n.get('bounds'))))
+    connect();root=dump();toggle=find(rid='tray_toggle',root=root)
+    if toggle is None:click(find(rid='tray_pin'));root=dump();toggle=find(rid='tray_toggle',root=root)
+    if find(rid='tray_panel',root=root) is not None:click(toggle)
+    root=dump();area=bounds(find(rid='quick_tray',root=root));bar=bounds(find(rid='tray_toggle',root=root))
+    assert abs(bar[0]-area[0])<=2 or abs(bar[2]-area[2])<=2,(area,bar)
+    x=(bar[0]+bar[2])//2;y=(bar[1]+bar[3])//2
+    shell(a.client,'input','swipe',x,y,area[0]+12,max(area[1]+80,y-140),650)
+    root=dump();bar=bounds(find(rid='tray_toggle',root=root));assert abs(bar[0]-area[0])<=2
+    click(find(rid='tray_toggle'));assert find(rid='tray_panel') is not None
+    shell(a.client,'input','tap',area[2]-100,area[1]+100);assert find(rid='tray_panel') is None
+    click(find(rid='tray_toggle'));click(find(rid='tray_pin'))
+    shell(a.client,'input','tap',area[2]-100,area[1]+100);assert find(rid='tray_panel') is not None
+    click(find(rid='tray_pin'));click(find(rid='tray_toggle'))
+    root=dump();bar=bounds(find(rid='tray_toggle',root=root));x=(bar[0]+bar[2])//2;y=(bar[1]+bar[3])//2
+    shell(a.client,'input','swipe',x,y,area[2]-12,min(area[3]-80,y+180),650)
+    root=dump();bar=bounds(find(rid='tray_toggle',root=root));assert abs(bar[2]-area[2])<=2
+    screenshot('tray-right-edge')
+    values=ET.fromstring(shell(a.client,'run-as',PKG,'cat','shared_prefs/connections.xml'));before={n.get('name'):n.get('value') for n in values if n.get('name') in ['controls.tray.left','controls.tray.handleY']}
+    click(find(rid='tray_toggle'));click(find(rid='tray_disconnect'));tap('确认断开')
+    shell(a.client,'am','force-stop',PKG);shell(a.client,'am','start','-n',PKG+'/.MainActivity');time.sleep(.5);connect()
+    values=ET.fromstring(shell(a.client,'run-as',PKG,'cat','shared_prefs/connections.xml'));after={n.get('name'):n.get('value') for n in values if n.get('name') in before};assert before==after
+    root=dump();bar=bounds(find(rid='tray_toggle',root=root));area=bounds(find(rid='quick_tray',root=root));assert abs(bar[2]-area[2])<=2
+    if find(rid='tray_panel') is None:click(find(rid='tray_toggle'))
+    click(find(rid='tray_disconnect'));tap('确认断开')
+    record('Unpinned outside tap collapses, pin prevents collapse; handle docks left/right, drags vertically and restores edge/height after process restart')
+
+
 def verify_tray(layout_only=False):
     def bounds(node):
         assert node is not None, 'Missing tray element'
         return tuple(map(int,re.findall(r'-?\d+',node.get('bounds'))))
     def tray_item(rid):
         for attempt in range(10):
-            root=dump();node=find(rid=rid,root=root);scroll=find(rid='tray_scroll',root=root)
+            root=dump()
+            if find(rid='tray_panel',root=root) is None and find(rid='tray_toggle',root=root) is not None:click(find(rid='tray_toggle',root=root));root=dump()
+            node=find(rid=rid,root=root);scroll=find(rid='tray_scroll',root=root)
             if node is not None:
                 l,t,r,b=bounds(node)
                 if r>l and b>t:
@@ -1612,6 +1713,12 @@ try:
     if a.phase!='audio':
         node=find(text='转发本机麦克风')
         if node is not None and node.get('checked')=='true':click(node)
+    if a.phase == 'connection-settings':
+        verify_connection_settings();sys.exit(0)
+    if a.phase == 'proxy-network':
+        verify_proxy_network();sys.exit(0)
+    if a.phase == 'tray-edge':
+        verify_tray_edge();sys.exit(0)
     if a.phase in ['tray','tray-layout']:
         verify_tray(a.phase=='tray-layout')
         sys.exit(0)

@@ -6,7 +6,7 @@ View and control an Android device from another Android phone over network ADB o
 
 - Move and pin the quick-action tray, remember its position and expansion, and use remote wake and power-key controls.
 - Wireless debugging with QR / six-digit code pairing, port discovery, TLS connections and a customizable local device name.
-- Save and switch complete device profiles, with H.264 / H.265 and video quality presets.
+- Save and switch complete device profiles, including optional HTTP(S) / SOCKS5 proxies, H.264 / H.265 and video quality presets.
 - Touch, multitouch, Back / Home / Recents, edge gestures and a six-row QWERTY keyboard.
 - Independent switches for remote system audio → local playback and local microphone → remote input. Microphone forwarding is off by default.
 - Portrait and landscape layouts, remote orientation sync, manual rotation, view-only mode and keep-awake settings.
