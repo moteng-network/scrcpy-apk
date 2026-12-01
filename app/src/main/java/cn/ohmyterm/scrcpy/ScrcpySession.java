@@ -35,6 +35,7 @@ final class ScrcpySession {
         void ready(String device);
         void error(String message);
         void warning(String message);
+        void displayWarning(String message);
         void settingFailed(String key);
     }
     private final Context context;
@@ -346,7 +347,7 @@ final class ScrcpySession {
             }
             if(displayOnConfirmed>=sequence){Log.i("ScrcpyDisplay","display confirmed seq="+sequence+" afterMs="+(android.os.SystemClock.elapsedRealtime()-start));return true;}
         }
-        if(!closed.get() && !gracefulClosing.get())listener.warning(UiText.text(R.string.display_confirmation_failed));
+        if(!closed.get() && !gracefulClosing.get())listener.displayWarning(UiText.text(R.string.display_confirmation_failed));
         Log.w("ScrcpyDisplay","display confirmation timed out seq="+sequence);return false;
     }
     private void refreshDisplayActivity() {
@@ -368,7 +369,7 @@ final class ScrcpySession {
             if(timeout!=null)timeout.cancel(false);
             if(shell!=null)try{shell.close();}catch(IOException ignored){}
         }
-        if(!closed.get() && !gracefulClosing.get())listener.warning(UiText.text(R.string.display_activity_failed));
+        if(!closed.get() && !gracefulClosing.get())listener.displayWarning(UiText.text(R.string.display_activity_failed));
     }
 
     void touch(int action, long pointer, int x, int y, int w, int h, float pressure) {

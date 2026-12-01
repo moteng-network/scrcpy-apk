@@ -1504,21 +1504,39 @@ def verify_tray(layout_only=False):
         old=inside();x=(old[0]+old[2])//2;y=(old[1]+old[3])//2
         shell(a.client,'input','swipe',x,y,x+dx,y+dy,450)
         new=inside();assert abs(new[0]-old[0]-dx)<=3 and abs(new[1]-old[1]-dy)<=3,(old,new,dx,dy)
-    # Resize at the outer bottom-right border, keeping the panel's top-left fixed.
-    old_head=inside();old_grip=bounds(find(rid='tray_resize'))
-    x,y=old_grip[2]-4,old_grip[3]-4
-    shell(a.client,'input','swipe',x,y,x-32,y-120,450)
-    new_head=inside();new_grip=bounds(find(rid='tray_resize'))
-    assert abs(new_head[0]-old_head[0])<=3 and abs(new_head[1]-old_head[1])<=3,(old_head,new_head)
-    assert abs(new_grip[2]-old_grip[2]+32)<=3 and abs(new_grip[3]-old_grip[3]+120)<=3,(old_grip,new_grip)
-    resized=prefs();assert float(resized['controls.tray.widthDp'])>0 and float(resized['controls.tray.heightDp'])>0
-    press('tray_more');collapsed_head=inside();collapsed_grip=bounds(find(rid='tray_resize'))
-    assert collapsed_grip[3]-collapsed_head[1]<new_grip[3]-new_head[1]-80,(new_grip,collapsed_grip)
-    press('tray_more');expanded_head=inside();expanded_grip=bounds(find(rid='tray_resize'))
-    assert abs((expanded_grip[3]-expanded_head[1])-(new_grip[3]-new_head[1]))<=3
-    assert prefs()['controls.tray.heightDp']==resized['controls.tray.heightDp']
+    # The corner scales content and touch coordinates together, rather than only changing the container.
+    for ratio in [.80,1.15,1.20]:
+        root=dump();old_panel=bounds(find(rid='tray_panel',root=root));old_button=bounds(find(rid='tray_back',root=root));grip=bounds(find(rid='tray_resize',root=root))
+        width,height=old_panel[2]-old_panel[0],old_panel[3]-old_panel[1];x,y=grip[2]-4,grip[3]-4
+        dx,dy=round(width*(ratio-1)),round(height*(ratio-1))
+        shell(a.client,'input','swipe',x,y,x+dx,y+dy,450)
+        root=dump();new_panel=bounds(find(rid='tray_panel',root=root));new_button=bounds(find(rid='tray_back',root=root))
+        assert abs(new_panel[0]-old_panel[0])<=2 and abs(new_panel[1]-old_panel[1])<=2,(old_panel,new_panel)
+        for before,after in [(width,new_panel[2]-new_panel[0]),(height,new_panel[3]-new_panel[1]),(old_button[2]-old_button[0],new_button[2]-new_button[0]),(old_button[3]-old_button[1],new_button[3]-new_button[1])]:
+            assert abs(after-before*ratio)<=3,(ratio,before,after)
+        screenshot('tray-scale-'+str(ratio))
+    resized=prefs();assert .65<=float(resized['controls.tray.scale'])<=2
+    before=find(rid='tray_zoom_percent').get('text');press('tray_zoom_in')
+    assert find(rid='tray_zoom_percent').get('text')!=before
+    press('tray_fit');assert find(rid='tray_zoom_percent').get('text')==before
+    press('tray_home');assert PROBE not in next(line for line in resumed().splitlines() if 'topResumedActivity=' in line)
+    start_probe()
+    expanded=bounds(find(rid='tray_panel'));press('tray_more');collapsed=bounds(find(rid='tray_panel'))
+    assert collapsed[3]-collapsed[1]<expanded[3]-expanded[1]-80,(expanded,collapsed)
+    press('tray_more');restored_panel=bounds(find(rid='tray_panel'))
+    assert abs((restored_panel[3]-restored_panel[1])-(expanded[3]-expanded[1]))<=3
+    assert prefs()['controls.tray.scale']==resized['controls.tray.scale']
     screenshot('tray-resized')
-    record('bottom-right border resizes width and height by the final pointer delta without moving the panel top-left')
+    record('corner shrinks and enlarges panel and buttons at the same ratio; transformed buttons still zoom and navigate; More changes height without changing saved scale')
+    for rid,label in [('tray_screen_off','已发送熄屏指令 · 远控继续'),('tray_screen_on','已发送亮屏指令')]:
+        node=tray_item(rid);l,t,r,b=bounds(node);shell(a.client,'input','tap',(l+r)//2,(t+b)//2)
+        root=dump();tip=find(rid='display_tooltip',root=root);assert tip is not None and tip.get('text')==label
+        tl,tt,tr,tb=bounds(tip);vl,vt,vr,vb=bounds(find(rid='quick_tray',root=root))
+        assert abs((tl+tr)-(vl+vr))<=4 and tb<vt+(vb-vt)/4,(bounds(tip),(vl,vt,vr,vb))
+        assert find(rid='display_tooltip',root=find(rid='quick_tray',root=root)) is None
+        screenshot('tray-tooltip-'+rid)
+        time.sleep(4);assert find(rid='display_tooltip') is None
+    record('screen-off/on feedback appears centered at screen top, outside the tray, and dismisses automatically')
     click(find(rid='tray_pin'));assert find(rid='tray_toggle') is None
     expected=prefs();assert expected['controls.tray.pinned']=='true' and expected['controls.tray.more']=='true' and expected['controls.tray.open']=='true'
     assert float(expected['controls.tray.anchorX'])>0 and float(expected['controls.tray.anchorY'])>=0
@@ -1546,7 +1564,7 @@ def verify_tray(layout_only=False):
     shell(a.client,'am','force-stop',PKG);shell(a.client,'am','start','-n',PKG+'/.MainActivity');time.sleep(.5)
     connect();inside();assert find(rid='tray_toggle') is None
     restored=prefs()
-    for key in ['open','pinned','more','anchorX','anchorY','widthDp','heightDp']:
+    for key in ['open','pinned','more','anchorX','anchorY','scale']:
         assert restored['controls.tray.'+key]==expected['controls.tray.'+key],key
     restored_head=inside();restored_grip=bounds(find(rid='tray_resize'))
     restored_size=(restored_grip[2]-restored_head[0],restored_grip[3]-restored_head[1])

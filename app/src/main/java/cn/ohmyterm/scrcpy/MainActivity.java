@@ -109,6 +109,8 @@ public final class MainActivity extends Activity {
     private AudioTrack keepAliveAudio;
     private ObjectAnimator panHintAnimator;
     private View panHintView;
+    private TextView displayTooltip;
+    private final Runnable dismissDisplayTooltip=this::hideDisplayTooltip;
     private FrameLayout videoArea;
     private TextureView surface;
     private Surface videoSurface;
@@ -193,6 +195,7 @@ public final class MainActivity extends Activity {
         catch (Exception e) { return new Profile(); }
     }
     private void showForm() {
+        hideDisplayTooltip();
         cancelUsbPermission();selectedUsb=null;
         mirroring = false; generation++;
         updateSystemBack();
@@ -881,7 +884,7 @@ public final class MainActivity extends Activity {
         View focus = getCurrentFocus();
         if (focus != null) ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(), 0);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
-        hidePanHint();
+        hidePanHint();hideDisplayTooltip();
         FrameLayout root = new FrameLayout(this); mirrorRoot=root;root.setBackgroundColor(BG);setContentView(root);
         safeLeft=safeRight=safeBottom=0;safeTop=statusBarHeight();landscapeLayout=false;
         navigationKeys.clear();actionKeys.clear();
@@ -1008,7 +1011,7 @@ public final class MainActivity extends Activity {
                 bottom = Math.max(bottom, insets.getDisplayCutout().getSafeInsetBottom());
             }
             safeLeft=left;safeRight=right;safeTop=top;safeBottom=bottom;
-            updateMirrorLayout();statusRail.requestLayout();controlRail.requestLayout();
+            updateMirrorLayout();positionDisplayTooltip();statusRail.requestLayout();controlRail.requestLayout();
             remoteInput.post(this::excludeLocalBackGestures);
             return insets;
         });
@@ -1034,6 +1037,7 @@ public final class MainActivity extends Activity {
                 persistRuntime();updateRuntimeSwitches();
             });}
             @Override public void warning(String message) { ui(() -> toast(message)); }
+            @Override public void displayWarning(String message) { ui(() -> showDisplayTooltip(message)); }
             @Override public void error(String message) { ui(() -> disconnect(UiText.text(R.string.connection_ended) + message)); }
         });session.orientation(isLandscape());session.start();
     }
@@ -1217,11 +1221,32 @@ public final class MainActivity extends Activity {
             case SETTINGS:if(session!=null)session.expandSettings();break;
             case TEXT:inputText();break;
             case PIP:if(!enterPipIfPossible())toast(UiText.text(R.string.tray_pip_unavailable));break;
-            case SCREEN_OFF:if(session!=null)session.setDisplayPower(false);break;
-            case SCREEN_ON:if(session!=null)session.setDisplayPower(true);break;
+            case SCREEN_OFF:if(session!=null){session.setDisplayPower(false);showDisplayTooltip(UiText.text(R.string.tray_screen_off_requested));}break;
+            case SCREEN_ON:if(session!=null){session.setDisplayPower(true);showDisplayTooltip(UiText.text(R.string.tray_screen_on_requested));}break;
             case POWER:if(session!=null)session.pressPowerKey();break;
             case DISCONNECT:confirmDisconnect();break;
         }
+    }
+    private void showDisplayTooltip(String message) {
+        hideDisplayTooltip();
+        if(!mirroring || mirrorRoot==null || inPip || backgrounded)return;
+        TextView tip=label(message,13,TEXT);tip.setId(R.id.display_tooltip);tip.setGravity(Gravity.CENTER);
+        tip.setPadding(dp(16),dp(10),dp(16),dp(10));tip.setMaxWidth(dp(480));
+        tip.setBackground(background(0xf22b4658,12));tip.setElevation(dp(8));
+        tip.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        displayTooltip=tip;mirrorRoot.addView(tip,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+        positionDisplayTooltip();lifecycleHandler.postDelayed(dismissDisplayTooltip,3000);
+    }
+    private void positionDisplayTooltip() {
+        if(displayTooltip==null)return;
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)displayTooltip.getLayoutParams();
+        int side=Math.max(safeLeft,safeRight)+dp(12);lp.leftMargin=side;lp.rightMargin=side;lp.topMargin=safeTop+dp(12);
+        displayTooltip.setLayoutParams(lp);
+    }
+    private void hideDisplayTooltip() {
+        lifecycleHandler.removeCallbacks(dismissDisplayTooltip);
+        if(displayTooltip!=null && displayTooltip.getParent()!=null)((ViewGroup)displayTooltip.getParent()).removeView(displayTooltip);
+        displayTooltip=null;
     }
     private void refreshQuickPanelTexts() {
         if(quickTray!=null)quickTray.refreshTexts();
@@ -1416,7 +1441,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop() {
         super.onStop();
-        backgrounded=true;
+        backgrounded=true;hideDisplayTooltip();
         if (!mirroring) return;
         // PiP keeps the activity visible; the grace period only applies once
         // the app really is in the background.
@@ -1524,7 +1549,7 @@ public final class MainActivity extends Activity {
         inPip = isInPictureInPictureMode;
         if (!mirroring) return;
         if (inPip) {
-            showKeyboard(false);
+            hideDisplayTooltip();showKeyboard(false);
             applyPipLayout();
         } else {
             stopKeepAlive();
@@ -1533,7 +1558,7 @@ public final class MainActivity extends Activity {
             updateZoomSlider();
         }
     }
-    @Override protected void onDestroy() { lifecycleHandler.removeCallbacks(backgroundDisconnect); hidePanHint(); stopKeepAlive(); if(pairingDialog!=null)pairingDialog.close(); if(appSettingsDialog!=null)appSettingsDialog.dismiss();if(choicePopup!=null)choicePopup.dismiss();cancelUsbPermission();unregisterReceiver(usbEvents);if (session != null) session.close(); super.onDestroy(); }
+    @Override protected void onDestroy() { lifecycleHandler.removeCallbacks(backgroundDisconnect); hidePanHint(); hideDisplayTooltip(); stopKeepAlive(); if(pairingDialog!=null)pairingDialog.close(); if(appSettingsDialog!=null)appSettingsDialog.dismiss();if(choicePopup!=null)choicePopup.dismiss();cancelUsbPermission();unregisterReceiver(usbEvents);if (session != null) session.close(); super.onDestroy(); }
     @Override protected void onResume(){
         super.onResume();resumed=true;stopKeepAlive();completeUsbPermission();
         if(!mirroring && usbPicker!=null)updateTransportUi();

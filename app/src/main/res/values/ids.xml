@@ -42,6 +42,8 @@
     <item name="pair_action" type="id"/>
     <item name="local_device_name" type="id"/>
     <item name="quick_tray" type="id"/>
+    <item name="display_tooltip" type="id"/>
+    <item name="tray_panel" type="id"/>
     <item name="tray_resize" type="id"/>
     <item name="tray_drag" type="id"/>
     <item name="tray_pin" type="id"/>
