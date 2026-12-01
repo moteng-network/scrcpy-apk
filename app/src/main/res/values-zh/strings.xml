@@ -176,7 +176,6 @@
     <string name="keepalive_text">"正在后台保持远控连接"</string>
     <string name="keepalive_channel">"远控会话"</string>
     <string name="keepalive_channel_description">"远控会话在后台保持连接时显示"</string>
-    <string name="pan_hint">"双指拖动可移动画面"</string>
     <string name="about">关于</string>
     <string name="app_description">通过网络或 USB 控制另一台 Android 设备。</string>
     <string name="app_version">版本 %1$s (%2$d)</string>
@@ -246,4 +245,9 @@
     <string name="proxy_connect_failed">代理无法连接目标设备</string>
     <string name="proxy_tls_failed">无法建立安全代理连接，请检查地址和证书</string>
     <string name="proxy_response_invalid">代理响应无效</string>
+    <string name="zoom_map">地图</string>
+    <string name="move_zoom_map">移动地图</string>
+    <string name="collapse_zoom_map">收起地图</string>
+    <string name="expand_zoom_map">展开地图</string>
+    <string name="zoom_map_viewport">地图视野</string>
 </resources>

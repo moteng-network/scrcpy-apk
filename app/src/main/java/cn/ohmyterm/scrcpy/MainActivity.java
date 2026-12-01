@@ -3,7 +3,6 @@ package cn.ohmyterm.scrcpy;
 import android.app.Activity;
 import android.app.Dialog;
 import android.app.PictureInPictureParams;
-import android.animation.ObjectAnimator;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
@@ -113,8 +112,7 @@ public final class MainActivity extends Activity {
     private boolean inPip;
     private boolean keepAliveStarted;
     private AudioTrack keepAliveAudio;
-    private ObjectAnimator panHintAnimator;
-    private View panHintView;
+    private ZoomMap zoomMap;
     private TextView displayTooltip;
     private final Runnable dismissDisplayTooltip=this::hideDisplayTooltip;
     private FrameLayout videoArea;
@@ -584,6 +582,7 @@ public final class MainActivity extends Activity {
         navigationKeys.get(2).setTooltipText(navigationKeys.get(2).getContentDescription());
         keyboardToggle.setTooltipText(keyboardToggle.getContentDescription());actionKeys.get(1).setTooltipText(actionKeys.get(1).getContentDescription());
         remoteKeyboard.refreshLabels();refreshQuickPanelTexts();
+        if (zoomMap != null) zoomMap.refreshLabels();
         updateConnectionStatus(connectedDevice==null?UiText.text(R.string.connecting):"● "+(profile.viewOnly?UiText.text(R.string.view_only):UiText.text(R.string.connected))+"\n"+connectedDevice);
         if(settingsDialog!=null && settingsDialog.isShowing()){
             Dialog previous=settingsDialog;settingsDialog=null;previous.dismiss();showRuntimeSettings();
@@ -939,12 +938,13 @@ public final class MainActivity extends Activity {
         View focus = getCurrentFocus();
         if (focus != null) ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(), 0);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
-        hidePanHint();hideDisplayTooltip();
+        hideDisplayTooltip();
         FrameLayout root = new FrameLayout(this); mirrorRoot=root;root.setBackgroundColor(BG);setContentView(root);
         safeLeft=safeRight=safeBottom=0;safeTop=statusBarHeight();landscapeLayout=false;
         navigationKeys.clear();actionKeys.clear();
         mirrorBody = row(); root.addView(mirrorBody,new FrameLayout.LayoutParams(-1,-1));
         videoArea = new FrameLayout(this); videoArea.setBackgroundColor(Color.BLACK);
+        videoArea.setMotionEventSplittingEnabled(false);
         mirrorBody.addView(videoArea,new LinearLayout.LayoutParams(-1,0,1));
         // TextureView, unlike SurfaceView, is clipped and transformed by the
         // view hierarchy, which is required for zoom and pan.
@@ -961,7 +961,9 @@ public final class MainActivity extends Activity {
                 Surface released=videoSurface;videoSurface=null;if(released!=null)released.release();
                 return true;
             }
-            @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) { }
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
+                if (token == generation && zoomMap != null) zoomMap.capture(surface);
+            }
         });
         videoArea.addView(surface,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         remoteInput = new RemoteInputView(this,new RemoteInputView.Listener() {
@@ -974,13 +976,28 @@ public final class MainActivity extends Activity {
                 else if (edge==EdgeGesture.Edge.BOTTOM) session.key(3);
                 else session.key(4);
             }
-            @Override public void pan(float dx,float dy) { panBy(dx,dy); }
         });
         videoArea.addView(remoteInput,new FrameLayout.LayoutParams(-1,-1));
         zoomSlider=new ZoomSlider(this,value -> setZoom(progressZoom(value)));
         zoomSlider.setVisibility(View.GONE);
         zoomSlider.setContentDescription(UiText.text(R.string.zoom_slider));
         videoArea.addView(zoomSlider,new FrameLayout.LayoutParams(dp(56),dp(200)));
+        zoomMap = new ZoomMap(this, new ZoomMap.Listener() {
+            @Override public void locate(float x, float y) {
+                Rect content = contentRect();
+                panX = (.5f - x) * content.width();
+                panY = (.5f - y) * content.height();
+                applyZoom();
+            }
+            @Override public void scale(float factor) {
+                // Keep the current viewport center when resizing it on the map.
+                float next = Math.max(1f, Math.min(maxZoom(), zoom * factor));
+                panX *= next / zoom;
+                panY *= next / zoom;
+                setZoom(next);
+            }
+        });
+        videoArea.addView(zoomMap, new FrameLayout.LayoutParams(-1, -1));
         remoteKeyboard = new RemoteKeyboard(this,new RemoteKeyboard.Listener() {
             @Override public void key(int code,int meta) { if(session!=null && !p.viewOnly)session.key(code,meta); }
             @Override public void text() { inputText(); }
@@ -1137,49 +1154,7 @@ public final class MainActivity extends Activity {
         clampPan();
         surface.setTranslationX(panX); surface.setTranslationY(panY);
         updateInputFrame(); updateZoomUi(); updateZoomSlider();
-        maybeShowPanHint();
-    }
-    private void maybeShowPanHint() {
-        if (zoom <= 1.0001f || inPip || !mirroring || mirrorRoot == null
-                || prefs.getBoolean("panHintShown", false)) return;
-        prefs.edit().putBoolean("panHintShown", true).apply();
-        hidePanHint();
-        LinearLayout hint = column();
-        hint.setGravity(Gravity.CENTER);
-        hint.setPadding(dp(16), dp(10), dp(16), dp(10));
-        hint.setBackground(background(0xe617232d, 14));
-        TextView text = label(UiText.text(R.string.pan_hint), 13, TEXT);
-        text.setGravity(Gravity.CENTER);
-        hint.addView(text, new LinearLayout.LayoutParams(-2, -2));
-        LinearLayout dots = row();
-        dots.setGravity(Gravity.CENTER);
-        for (int i = 0; i < 2; i++) {
-            TextView dot = label("●", 14, ACCENT);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            if (i == 0) lp.setMarginEnd(dp(26));
-            dots.addView(dot, lp);
-        }
-        hint.addView(dots, new LinearLayout.LayoutParams(-2, -2));
-        mirrorRoot.addView(hint, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        hint.setAlpha(0f); hint.setTranslationY(dp(8));
-        hint.animate().alpha(1f).translationY(0).setDuration(180).start();
-        panHintView = hint;
-        panHintAnimator = ObjectAnimator.ofFloat(dots, "translationX", -dp(12), dp(12));
-        panHintAnimator.setDuration(650);
-        panHintAnimator.setRepeatMode(android.animation.ValueAnimator.REVERSE);
-        panHintAnimator.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-        panHintAnimator.start();
-        hint.postDelayed(this::hidePanHint, 3600);
-    }
-    private void hidePanHint() {
-        if (panHintAnimator != null) { panHintAnimator.cancel(); panHintAnimator = null; }
-        View hint = panHintView;
-        panHintView = null;
-        if (hint != null && hint.getParent() != null) {
-            hint.animate().alpha(0f).setDuration(220).withEndAction(() -> {
-                if (hint.getParent() != null) ((ViewGroup) hint.getParent()).removeView(hint);
-            }).start();
-        }
+        zoomMap.update(contentRect(), videoWidth, videoHeight, videoArea.getWidth(), videoArea.getHeight(), !inPip);
     }
     private void clampPan() {
         float fit = fitScale();
@@ -1189,12 +1164,6 @@ public final class MainActivity extends Activity {
         float limitY = Math.max(0, (contentH - videoArea.getHeight()) / 2f);
         panX = Math.max(-limitX, Math.min(limitX, panX));
         panY = Math.max(-limitY, Math.min(limitY, panY));
-    }
-    private void panBy(float dx, float dy) {
-        if (!mirroring || surface == null) return;
-        panX += dx; panY += dy; clampPan();
-        surface.setTranslationX(panX); surface.setTranslationY(panY);
-        updateInputFrame(); updateZoomSlider();
     }
     private Rect contentRect() {
         float fit = fitScale();
@@ -1471,9 +1440,9 @@ public final class MainActivity extends Activity {
         Dialog editor=textDialog;textDialog=null;dismissEditorDialog(editor);
         if(remoteInput!=null)remoteInput.cancel();
         if(remoteKeyboard!=null)remoteKeyboard.reset();
-        hidePanHint();
+
         stopKeepAlive();
-        generation++; mirroring=false;keyboardVisible=false;
+        generation++; mirroring=false;keyboardVisible=false;zoomMap=null;
         ScrcpySession s = session; session = null; if (s != null) s.closeGracefully();
         errorMessage = error; showForm();
         // If the connection ended while the app was in the background, retry
@@ -1603,6 +1572,7 @@ public final class MainActivity extends Activity {
         if (controlRail != null) controlRail.setVisibility(View.GONE);
         if (quickTray != null) quickTray.setVisibility(View.GONE);
         if (zoomSlider != null) zoomSlider.setVisibility(View.GONE);
+        if (zoomMap != null) zoomMap.setVisibility(View.GONE);
         fitVideo();
     }
     @Override public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration config) {
@@ -1619,7 +1589,7 @@ public final class MainActivity extends Activity {
             updateZoomSlider();
         }
     }
-    @Override protected void onDestroy() { lifecycleHandler.removeCallbacks(backgroundDisconnect); hidePanHint(); hideDisplayTooltip(); stopKeepAlive(); if(pairingDialog!=null)pairingDialog.close(); if(appSettingsDialog!=null)appSettingsDialog.dismiss();if(choicePopup!=null)choicePopup.dismiss();cancelUsbPermission();unregisterReceiver(usbEvents);if (session != null) session.close(); super.onDestroy(); }
+    @Override protected void onDestroy() { lifecycleHandler.removeCallbacks(backgroundDisconnect); hideDisplayTooltip(); stopKeepAlive(); if(pairingDialog!=null)pairingDialog.close(); if(appSettingsDialog!=null)appSettingsDialog.dismiss();if(choicePopup!=null)choicePopup.dismiss();cancelUsbPermission();unregisterReceiver(usbEvents);if (session != null) session.close(); super.onDestroy(); }
     @Override protected void onResume(){
         super.onResume();resumed=true;stopKeepAlive();completeUsbPermission();
         if(!mirroring && usbPicker!=null)updateTransportUi();
