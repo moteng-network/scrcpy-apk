@@ -982,7 +982,7 @@ public final class MainActivity extends Activity {
         zoomSlider.setVisibility(View.GONE);
         zoomSlider.setContentDescription(UiText.text(R.string.zoom_slider));
         videoArea.addView(zoomSlider,new FrameLayout.LayoutParams(dp(56),dp(200)));
-        zoomMap = new ZoomMap(this, new ZoomMap.Listener() {
+        zoomMap = new ZoomMap(this, prefs, new ZoomMap.Listener() {
             @Override public void locate(float x, float y) {
                 Rect content = contentRect();
                 panX = (.5f - x) * content.width();

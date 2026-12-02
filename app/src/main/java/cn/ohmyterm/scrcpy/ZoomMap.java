@@ -1,6 +1,7 @@
 package cn.ohmyterm.scrcpy;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -26,7 +27,12 @@ final class ZoomMap extends FrameLayout {
         void scale(float factor);
     }
 
-    private static final int ACCENT = 0xffc4a8ff;
+    private static final int ACCENT = 0xfff0c778;
+    private static final int PANEL_COLOR = 0xf023201b;
+    private static final String HANDLE_RIGHT = "controls.map.right";
+    private static final String HANDLE_HEIGHT = "controls.map.handleY";
+    private final SharedPreferences prefs;
+    private final int touchSlop;
     private final Listener listener;
     private final LinearLayout panel;
     private final ImageButton handle, collapse;
@@ -35,20 +41,26 @@ final class ZoomMap extends FrameLayout {
     private final RectF visible = new RectF();
     private boolean expanded = true, available;
     private int previewWidth, previewHeight;
+    private boolean handleOnRight, draggingHandle;
+    private float handleHeight, handleDownX, handleDownY, handleStartY;
     private float positionX = 0, positionY = 1, downX, downY, startX, startY;
     private long lastCapture = -1000;
     private TextureView texture;
 
-    ZoomMap(Context context, Listener listener) {
+    ZoomMap(Context context, SharedPreferences prefs, Listener listener) {
         super(context);
         this.listener = listener;
+        this.prefs = prefs;
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        handleOnRight = prefs.getBoolean(HANDLE_RIGHT, false);
+        handleHeight = prefs.getFloat(HANDLE_HEIGHT, 1f);
         setVisibility(GONE);
         panel = new LinearLayout(context);
         panel.setClickable(true);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(4), 0, dp(4), dp(4));
         GradientDrawable card = new GradientDrawable();
-        card.setColor(0xf0201934);
+        card.setColor(PANEL_COLOR);
         card.setCornerRadius(dp(10));
         card.setStroke(dp(1), ACCENT);
         panel.setBackground(card);
@@ -82,13 +94,10 @@ final class ZoomMap extends FrameLayout {
         handle.setId(R.id.zoom_map_expand);
         handle.setImageResource(R.drawable.ic_zoom_map);
         handle.setColorFilter(ACCENT);
-        GradientDrawable tab = new GradientDrawable();
-        tab.setColor(0xff29203f);
-        tab.setStroke(dp(1), ACCENT);
-        tab.setCornerRadii(new float[]{0,0,dp(10),dp(10),dp(10),dp(10),0,0});
-        handle.setBackground(tab);
+        refreshHandleShape();
         handle.setOnClickListener(view -> setExpanded(true));
-        addView(handle, new LayoutParams(dp(32), dp(44), Gravity.LEFT | Gravity.BOTTOM));
+        handle.setOnTouchListener(this::moveHandle);
+        addView(handle, new LayoutParams(dp(32), dp(44), Gravity.LEFT | Gravity.TOP));
         handle.setVisibility(GONE);
         refreshLabels();
     }
@@ -98,7 +107,6 @@ final class ZoomMap extends FrameLayout {
         title.setContentDescription(UiText.text(R.string.move_zoom_map));
         collapse.setContentDescription(UiText.text(R.string.collapse_zoom_map));
         handle.setContentDescription(UiText.text(R.string.expand_zoom_map));
-
     }
 
     private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -167,6 +175,76 @@ final class ZoomMap extends FrameLayout {
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
         positionPanel(positionX * travelX(), positionY * travelY());
+        if (!draggingHandle) positionHandle(handleHeight * handleTravel());
+    }
+
+    private void refreshHandleShape() {
+        float radius = dp(10);
+        GradientDrawable tab = new GradientDrawable();
+        tab.setColor(PANEL_COLOR);
+        tab.setStroke(dp(1), ACCENT);
+        tab.setCornerRadii(handleOnRight
+                ? new float[]{radius, radius, 0, 0, 0, 0, radius, radius}
+                : new float[]{0, 0, radius, radius, radius, radius, 0, 0});
+        handle.setBackground(tab);
+    }
+
+    private float handleTravel() {
+        return Math.max(0, getHeight() - handle.getHeight());
+    }
+
+    private void positionHandle(float top) {
+        handle.setTranslationX(handleOnRight ? Math.max(0, getWidth() - handle.getWidth()) : 0);
+        handle.setTranslationY(Math.max(0, Math.min(handleTravel(), top)));
+    }
+
+    private void trackHandle(MotionEvent event) {
+        int[] origin = new int[2];
+        getLocationOnScreen(origin);
+        float x = event.getRawX() - origin[0];
+        // Keep the current side until the finger crosses the middle band, like the tray.
+        boolean right = handleOnRight ? x >= getWidth() * .35f : x > getWidth() * .65f;
+        if (right != handleOnRight) {
+            handleOnRight = right;
+            refreshHandleShape();
+        }
+        positionHandle(handleStartY + event.getRawY() - handleDownY);
+    }
+
+    private void saveHandle() {
+        if (handleTravel() > 0) handleHeight = handle.getTranslationY() / handleTravel();
+        prefs.edit().putBoolean(HANDLE_RIGHT, handleOnRight).putFloat(HANDLE_HEIGHT, handleHeight).apply();
+    }
+
+    private boolean moveHandle(View view, MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                handleDownX = event.getRawX();
+                handleDownY = event.getRawY();
+                handleStartY = handle.getTranslationY();
+                draggingHandle = false;
+                return true;
+            case MotionEvent.ACTION_MOVE:
+            case MotionEvent.ACTION_UP:
+                if (!draggingHandle && Math.hypot(event.getRawX() - handleDownX,
+                        event.getRawY() - handleDownY) > touchSlop) {
+                    draggingHandle = true;
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                if (draggingHandle) trackHandle(event);
+                if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                    if (draggingHandle) saveHandle();
+                    else view.performClick();
+                    draggingHandle = false;
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                if (draggingHandle) saveHandle();
+                draggingHandle = false;
+                return true;
+            default:
+                return true;
+        }
     }
 
     private float travelX() { return Math.max(0, getWidth() - panel.getWidth() - dp(16)); }
@@ -223,7 +301,7 @@ final class ZoomMap extends FrameLayout {
             if (image != null) canvas.drawBitmap(image, null, imageBounds, paint);
             marker.inset(dp(1), dp(1));
             paint.setStyle(Paint.Style.STROKE);
-            paint.setColor(0xff171223);
+            paint.setColor(0xff17140e);
             paint.setStrokeWidth(dp(4));
             canvas.drawRect(marker, paint);
             paint.setColor(ACCENT);
