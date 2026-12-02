@@ -79,6 +79,8 @@
     <item name="proxy_username" type="id"/>
     <item name="proxy_password" type="id"/>
     <item type="id" name="zoom_map_drag"/>
+    <item type="id" name="zoom_map_pin"/>
+    <item type="id" name="zoom_map_resize"/>
     <item type="id" name="zoom_map_collapse"/>
     <item type="id" name="zoom_map_expand"/>
     <item type="id" name="zoom_map_viewport"/>

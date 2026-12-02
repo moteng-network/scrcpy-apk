@@ -1233,6 +1233,7 @@ public final class MainActivity extends Activity {
     }
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
         if(mirroring && quickTray!=null && event.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)quickTray.outsideDown(event.getRawX(),event.getRawY());
+        if (mirroring && zoomMap != null) zoomMap.observeTouch(event);
         return super.dispatchTouchEvent(event);
     }
     private void quickAction(QuickActionTray.Action action) {

@@ -245,8 +245,10 @@
     <string name="proxy_connect_failed">代理无法连接目标设备</string>
     <string name="proxy_tls_failed">无法建立安全代理连接，请检查地址和证书</string>
     <string name="proxy_response_invalid">代理响应无效</string>
-    <string name="zoom_map">地图</string>
     <string name="move_zoom_map">移动地图</string>
+    <string name="pin_zoom_map">钉住地图</string>
+    <string name="unpin_zoom_map">取消钉住地图</string>
+    <string name="resize_zoom_map">调整地图大小</string>
     <string name="collapse_zoom_map">收起地图</string>
     <string name="expand_zoom_map">展开地图</string>
     <string name="zoom_map_viewport">地图视野</string>

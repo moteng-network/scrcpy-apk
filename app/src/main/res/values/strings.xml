@@ -245,8 +245,10 @@
     <string name="proxy_connect_failed">Proxy could not connect to the target device</string>
     <string name="proxy_tls_failed">Secure proxy connection failed; check the address and certificate</string>
     <string name="proxy_response_invalid">Invalid proxy response</string>
-    <string name="zoom_map">Overview</string>
     <string name="move_zoom_map">Move overview</string>
+    <string name="pin_zoom_map">Pin overview</string>
+    <string name="unpin_zoom_map">Unpin overview</string>
+    <string name="resize_zoom_map">Resize overview</string>
     <string name="collapse_zoom_map">Collapse overview</string>
     <string name="expand_zoom_map">Show overview</string>
     <string name="zoom_map_viewport">Overview viewport</string>
