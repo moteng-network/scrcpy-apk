@@ -81,7 +81,6 @@
     <item type="id" name="zoom_map_drag"/>
     <item type="id" name="zoom_map_pin"/>
     <item type="id" name="zoom_map_resize"/>
-    <item type="id" name="zoom_map_collapse"/>
     <item type="id" name="zoom_map_expand"/>
     <item type="id" name="zoom_map_viewport"/>
 </resources>

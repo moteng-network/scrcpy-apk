@@ -967,6 +967,9 @@ public final class MainActivity extends Activity {
         });
         videoArea.addView(surface,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         remoteInput = new RemoteInputView(this,new RemoteInputView.Listener() {
+            @Override public void touchStarted() {
+                if (zoomMap != null) zoomMap.remoteTouchBegan();
+            }
             @Override public void touch(int action,long id,int x,int y,int w,int h,float pressure) {
                 if (session!=null) session.touch(action,id,x,y,w,h,pressure);
             }
@@ -1233,7 +1236,6 @@ public final class MainActivity extends Activity {
     }
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
         if(mirroring && quickTray!=null && event.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)quickTray.outsideDown(event.getRawX(),event.getRawY());
-        if (mirroring && zoomMap != null) zoomMap.observeTouch(event);
         return super.dispatchTouchEvent(event);
     }
     private void quickAction(QuickActionTray.Action action) {

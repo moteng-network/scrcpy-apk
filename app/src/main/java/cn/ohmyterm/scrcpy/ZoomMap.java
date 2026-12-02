@@ -11,7 +11,6 @@ import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.os.SystemClock;
-import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.TextureView;
@@ -30,8 +29,8 @@ final class ZoomMap extends FrameLayout {
         void scale(float factor);
     }
 
-    private static final int ACCENT = 0xfff0c778;
-    private static final int PANEL_COLOR = 0xf023201b;
+    private static final int ACCENT = 0xff8ab8f7;
+    private static final int PANEL_COLOR = 0xf5192638;
     private static final String HANDLE_RIGHT = "controls.map.right";
     private static final String HANDLE_HEIGHT = "controls.map.handleY";
     private static final String PINNED = "controls.map.pinned";
@@ -40,10 +39,9 @@ final class ZoomMap extends FrameLayout {
     private final int touchSlop;
     private final Listener listener;
     private final FrameLayout panel;
-    private final ImageButton handle, pin, collapse;
+    private final ImageButton handle, pin;
     private final ImageView dragGrip, resizeGrip;
     private final Preview preview;
-    private final GestureDetector outsideTap;
     private final RectF visible = new RectF();
     private boolean expanded = true, available, pinned;
     private int previewWidth, previewHeight;
@@ -65,14 +63,6 @@ final class ZoomMap extends FrameLayout {
         handleHeight = prefs.getFloat(HANDLE_HEIGHT, 1f);
         pinned = prefs.getBoolean(PINNED, true);
         panelScale = prefs.getFloat(SCALE, 1f);
-        outsideTap = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
-            @Override public boolean onSingleTapUp(MotionEvent event) {
-                collapseOutside(event.getRawX(), event.getRawY());
-                return false;
-            }
-        });
-        outsideTap.setIsLongpressEnabled(false);
-        outsideTap.setOnDoubleTapListener(null);
         setVisibility(GONE);
         panel = new FrameLayout(context);
         panel.setClickable(true);
@@ -101,20 +91,13 @@ final class ZoomMap extends FrameLayout {
         pin.setId(R.id.zoom_map_pin);
         pin.setImageResource(R.drawable.ic_tray_pin);
         pin.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        pin.setPadding(dp(9), dp(9), dp(9), dp(9));
+        pin.setPadding(dp(4), 0, dp(4), 0);
         pin.setOnClickListener(view -> {
             pinned = !pinned;
             prefs.edit().putBoolean(PINNED, pinned).apply();
             refreshPin();
         });
-        header.addView(pin, new LinearLayout.LayoutParams(dp(28), -1));
-        collapse = new ImageButton(context);
-        collapse.setId(R.id.zoom_map_collapse);
-        collapse.setImageResource(R.drawable.ic_tray_minus);
-        collapse.setColorFilter(ACCENT);
-        collapse.setBackgroundColor(Color.TRANSPARENT);
-        collapse.setOnClickListener(view -> setExpanded(false));
-        header.addView(collapse, new LinearLayout.LayoutParams(dp(28), -1));
+        header.addView(pin, new LinearLayout.LayoutParams(dp(32), -1));
         stack.addView(header, new LinearLayout.LayoutParams(-1, dp(36)));
 
         preview = new Preview(context);
@@ -146,13 +129,12 @@ final class ZoomMap extends FrameLayout {
         dragGrip.setContentDescription(UiText.text(R.string.move_zoom_map));
         resizeGrip.setContentDescription(UiText.text(R.string.resize_zoom_map));
         refreshPin();
-        collapse.setContentDescription(UiText.text(R.string.collapse_zoom_map));
         handle.setContentDescription(UiText.text(R.string.expand_zoom_map));
     }
 
     private void refreshPin() {
-        pin.setBackgroundColor(pinned ? 0x30f0c778 : Color.TRANSPARENT);
-        pin.setColorFilter(pinned ? ACCENT : 0xffaf9c7d);
+        pin.setBackgroundColor(pinned ? 0x308ab8f7 : Color.TRANSPARENT);
+        pin.setColorFilter(pinned ? ACCENT : 0xff91a7c4);
         pin.setContentDescription(UiText.text(pinned ? R.string.unpin_zoom_map : R.string.pin_zoom_map));
         pin.setTooltipText(pin.getContentDescription());
     }
@@ -229,18 +211,8 @@ final class ZoomMap extends FrameLayout {
         }
     }
 
-    void observeTouch(MotionEvent event) {
-        if (available && isShown()) outsideTap.onTouchEvent(event);
-    }
-
-    private void collapseOutside(float rawX, float rawY) {
-        if (pinned || !expanded || !available || !isShown()) return;
-        int[] origin = new int[2];
-        panel.getLocationOnScreen(origin);
-        if (rawX < origin[0] || rawX >= origin[0] + panel.getWidth() ||
-                rawY < origin[1] || rawY >= origin[1] + panel.getHeight()) {
-            setExpanded(false);
-        }
+    void remoteTouchBegan() {
+        if (!pinned && available && isShown()) setExpanded(false);
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
@@ -407,7 +379,7 @@ final class ZoomMap extends FrameLayout {
             if (image != null) canvas.drawBitmap(image, null, imageBounds, paint);
             marker.inset(dp(1), dp(1));
             paint.setStyle(Paint.Style.STROKE);
-            paint.setColor(0xff17140e);
+            paint.setColor(0xff111a27);
             paint.setStrokeWidth(dp(4));
             canvas.drawRect(marker, paint);
             paint.setColor(ACCENT);

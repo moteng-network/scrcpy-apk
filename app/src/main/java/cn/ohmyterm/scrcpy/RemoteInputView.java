@@ -14,6 +14,7 @@ import java.util.ArrayList;
 /** Transparent input plane covering video and letterboxing, without covering local controls. */
 final class RemoteInputView extends View {
     interface Listener {
+        void touchStarted();
         void touch(int action,long pointer,int x,int y,int w,int h,float pressure);
         void navigate(EdgeGesture.Edge edge);
     }
@@ -57,8 +58,11 @@ final class RemoteInputView extends View {
     private float x(MotionEvent e) { return e.getX()-frame.left; }
     private float y(MotionEvent e) { return e.getY()-frame.top; }
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if (!enabled || remoteWidth<=0 || remoteHeight<=0 || frame.isEmpty()) return true;
         int action=e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN && frame.contains((int)e.getX(), (int)e.getY())) {
+            listener.touchStarted();
+        }
+        if (!enabled || remoteWidth<=0 || remoteHeight<=0 || frame.isEmpty()) return true;
         if (action==MotionEvent.ACTION_DOWN) {
             cancel();getParent().requestDisallowInterceptTouchEvent(true);
             gesture.begin(x(e),y(e),frame.width(),frame.height(),dp(24));
