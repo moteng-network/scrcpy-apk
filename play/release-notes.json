@@ -1,4 +1,4 @@
 {
-  "en-US": "New right-edge tray for rotate, zoom, fit, 100% and disconnect. After zooming, drag with two fingers to move the picture; a one-time hint explains the gesture. Switching apps can use picture-in-picture, background keep-alive is selectable, and a dropped session reconnects automatically when you return.",
-  "zh-CN": "新增右侧快捷托盘：旋转、缩放、适应屏幕、100% 与断开连接；缩放后可用双指拖动画面，首次放大有动画提示。切到其他应用可使用画中画，并可选择后台保活时长；连接断开后返回应用会自动重连。"
+  "en-US": "• Added a zoom overview you can move, resize and pin.\n• Both edge handles stay inside the video area in landscape.\n• Added quick navigation, remote display and power actions, and saved tray preferences.\n• Choose a local IP and save HTTP/HTTPS CONNECT or SOCKS5 proxy settings per connection.\n• Two-finger gestures on the main video go to Android.",
+  "zh-CN": "• 新增可移动、缩放和钉住的放大地图。\n• 地图和托盘把手贴合投屏区域，横屏时避开侧栏。\n• 快捷托盘增加导航、熄屏、亮屏和电源键，并记住面板偏好。\n• 支持选择本机 IP，并为每个连接保存 HTTP/HTTPS CONNECT 或 SOCKS5 代理。\n• 主投屏的双指手势可直接传给 Android。"
 }
