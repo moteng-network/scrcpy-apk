@@ -1005,7 +1005,6 @@ public final class MainActivity extends Activity {
             @Override public void close() { showKeyboard(false); }
         });
         remoteKeyboard.setVisibility(View.GONE);mirrorBody.addView(remoteKeyboard);
-        remoteKeyboard.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateTrayViewport());
         dock = new FrameLayout(this); dock.setPadding(dp(8),0,dp(8),0);
         root.addView(dock,new FrameLayout.LayoutParams(-1,dp(48),Gravity.BOTTOM));
         statusRail=new SafeRail(this,false,true);controlRail=new SafeRail(this,true,false);
@@ -1228,9 +1227,10 @@ public final class MainActivity extends Activity {
     }
     private void buildQuickPanel(Profile p) {
         quickTray=new QuickActionTray(this,prefs,p.viewOnly,this::quickAction);
-        mirrorRoot.addView(quickTray,new FrameLayout.LayoutParams(-1,-1));updateTrayViewport();updateZoomUi();
+        // Use the same bounds as the video and map, including when side controls or the keyboard are shown.
+        videoArea.addView(quickTray, new FrameLayout.LayoutParams(-1, -1));
+        updateZoomUi();
     }
-    private void updateTrayViewport(){if(quickTray==null)return;FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-1);lp.setMargins(safeLeft,safeTop,safeRight,safeBottom+(isLandscape()?0:dp(56)+(keyboardVisible&&remoteKeyboard!=null?remoteKeyboard.getHeight():0)));setFrame(quickTray,lp);}
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
         if(mirroring && quickTray!=null && event.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)quickTray.outsideDown(event.getRawX(),event.getRawY());
         return super.dispatchTouchEvent(event);
@@ -1325,7 +1325,7 @@ public final class MainActivity extends Activity {
         setFrame(statusRail,new FrameLayout.LayoutParams(left,-1,Gravity.LEFT));
         FrameLayout.LayoutParams railFrame=new FrameLayout.LayoutParams(railRight,-1,Gravity.RIGHT);
         setFrame(controlRail,railFrame);
-        if(quickTray!=null){quickTray.setVisibility(View.VISIBLE);updateTrayViewport();}
+        if (quickTray != null) quickTray.setVisibility(View.VISIBLE);
         boolean side=keyboardVisible && landscape;
         mirrorBody.setOrientation(side?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
         LinearLayout.LayoutParams vp=(LinearLayout.LayoutParams)videoArea.getLayoutParams();

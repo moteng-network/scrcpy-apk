@@ -24,7 +24,8 @@ final class QuickActionTray extends FrameLayout {
     private static final String PREFIX="controls.tray.";
     private static final int BASE_WIDTH_DP=176;
     private static final float MIN_SCALE=.65f,MAX_SCALE=2f;
-    private static final int HANDLE_VISIBLE_DP=18,HANDLE_TOUCH_DP=28,PANEL_GAP_DP=6;
+    static final int HANDLE_VISIBLE_DP=18,HANDLE_TOUCH_DP=28;
+    private static final int PANEL_GAP_DP=6;
     private static final int OUTLINE=0xff839fae,ACCENT=0xff7de5c5,ACCENT_INK=0xff092e30;
     private final SharedPreferences prefs;
     private final Listener listener;

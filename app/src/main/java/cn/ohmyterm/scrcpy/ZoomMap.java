@@ -9,6 +9,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -17,6 +18,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -94,10 +96,11 @@ final class ZoomMap extends FrameLayout {
         handle.setId(R.id.zoom_map_expand);
         handle.setImageResource(R.drawable.ic_zoom_map);
         handle.setColorFilter(ACCENT);
+        handle.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         refreshHandleShape();
         handle.setOnClickListener(view -> setExpanded(true));
         handle.setOnTouchListener(this::moveHandle);
-        addView(handle, new LayoutParams(dp(32), dp(44), Gravity.LEFT | Gravity.TOP));
+        addView(handle, new LayoutParams(dp(QuickActionTray.HANDLE_TOUCH_DP), dp(44), Gravity.LEFT | Gravity.TOP));
         handle.setVisibility(GONE);
         refreshLabels();
     }
@@ -186,7 +189,11 @@ final class ZoomMap extends FrameLayout {
         tab.setCornerRadii(handleOnRight
                 ? new float[]{radius, radius, 0, 0, 0, 0, radius, radius}
                 : new float[]{0, 0, radius, radius, radius, radius, 0, 0});
-        handle.setBackground(tab);
+        int inset = dp(QuickActionTray.HANDLE_TOUCH_DP - QuickActionTray.HANDLE_VISIBLE_DP);
+        int left = handleOnRight ? inset : 0;
+        int right = handleOnRight ? 0 : inset;
+        handle.setBackground(new InsetDrawable(tab, left, 0, right, 0));
+        handle.setPadding(left + dp(2), 0, right + dp(2), 0);
     }
 
     private float handleTravel() {
